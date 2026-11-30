@@ -102,7 +102,11 @@ WitGas.handover = (function () {
     var rows = toRows_(info);
 
     if (!sheet) sheet = ss.insertSheet(cfg.sheetName);
-    if (!fresh) sheet.clearContents();
+    if (!fresh) {
+      // 前の回の表示形式（日付など）を残さない
+      sheet.getRange(1, 1, sheet.getLastRow(), Math.max(WIDTH, sheet.getLastColumn())).clearFormat();
+      sheet.clearContents();
+    }
     sheet.getRange(1, 1, rows.length, WIDTH).setValues(rows);
     sheet.getRange(1, 2, 1, 1).setNumberFormat(DATE_FORMAT);
     if (fresh) {
@@ -201,7 +205,7 @@ WitGas.handover = (function () {
       sheets: sheets.filter(function (s) { return s.getName() !== skipName; }).map(function (s) {
         var lastRow = s.getLastRow();
         var lastCol = s.getLastColumn();
-        var header = '';
+        var header = headers ? '' : null;
         if (headers && lastRow > 0 && lastCol > 0) {
           header = s.getRange(1, 1, 1, Math.min(lastCol, MAX_HEADER_COLUMNS)).getValues()[0]
             .map(function (v) { return v === null || v === undefined ? '' : String(v); })
@@ -287,7 +291,9 @@ WitGas.handover = (function () {
       blank();
       add(['■ シートの構成', book.name + (book.id ? '（' + book.id + '）' : '')]);
       add(['シート', '行数', '列数', '見出し（1 行目）']);
-      book.sheets.forEach(function (s) { add([s.name, s.rows, s.columns, s.header]); });
+      book.sheets.forEach(function (s) {
+        add([s.name, s.rows, s.columns, s.header === null ? '（書かない設定。業務データが載らないように）' : s.header]);
+      });
     });
 
     blank();
@@ -451,7 +457,7 @@ WitGas.handover = (function () {
 
   return {
     collect: collect,
-    VERSION: '0.4.0',
+    VERSION: '0.5.0',
     write: write,
     DEFAULT_SHEET_NAME: DEFAULT_SHEET_NAME
   };

@@ -139,6 +139,8 @@ WitGas.reconcile = (function () {
       if (a1 !== REPORT_MARKER) {
         throw new Error('WitGas.reconcile.writeReport: sheet "' + sheetName + '" is not a reconcile report (refusing to overwrite)');
       }
+      // 前の回の表示形式（日付など）が残ると、数が日付に見えるので、中身といっしょに消す（実機確認 E9）
+      sheet.getRange(1, 1, sheet.getLastRow(), Math.max(REPORT_WIDTH, sheet.getLastColumn())).clearFormat();
       sheet.clearContents();
     }
     sheet.getRange(1, 1, rows.length, REPORT_WIDTH).setValues(rows);
@@ -510,7 +512,7 @@ WitGas.reconcile = (function () {
 
   return {
     compare: compare,
-    VERSION: '0.4.0',
+    VERSION: '0.5.0',
     summaryText: summaryText,
     writeReport: writeReport,
     DEFAULT_SHEET_NAME: DEFAULT_SHEET_NAME

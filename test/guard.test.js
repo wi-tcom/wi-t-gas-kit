@@ -276,3 +276,32 @@ test('guard.js だけをコピーして記録・通知を使おうとしたら�
   const res = env.WitGas.guard('x', () => 1, { log: false, notify: false });
   assert.equal(res.status, 'success');
 });
+
+test('failed：guard の外の失敗（設定を読めない、など）も、実行記録に「失敗」と残して知らせる。ロックは取らない', () => {
+  const { env, GUARD, summary } = setup();
+  const err = Object.assign(new Error('「設定」シートの「上限」の値が数ではありません。'), { name: 'SettingsError' });
+  const res = env.WitGas.guard.failed('日次集計', err, GUARD);
+  assert.equal(res.status, 'failure');
+  assert.equal(res.errorType, 'SettingsError');
+  assert.deepEqual(summary(), [['日次集計', '失敗', '', 'SettingsError', '']]);
+  assert.equal(env.MailApp.sent.length, 1);
+  assert.match(env.MailApp.sent[0].subject, /失敗: 日次集計 \(SettingsError\)/);
+  assert.ok(!env.MailApp.sent[0].body.includes('上限'), 'エラーのメッセージは書かない');
+  assert.equal(env.LockService.calls.filter((c) => c.method === 'tryLock').length, 0);
+
+  env.clock.advance(10 * MIN);
+  env.WitGas.guard.failed('日次集計', err, GUARD);
+  assert.equal(summary().length, 2, '実行記録は毎回残す');
+  assert.equal(env.MailApp.sent.length, 1, '知らせは 1 時間に 1 通まで');
+
+  env.WitGas.guard.failed('日次集計', err, { log: false, notify: false });
+  assert.equal(summary().length, 2);
+  assert.throws(() => env.WitGas.guard.failed('日次集計', err, {}), /opts.log and opts.notify are required/);
+});
+
+test('failed：実行記録に書けなくても投げない（ログと通知に残す）', () => {
+  const { env } = setup();
+  const res = env.WitGas.guard.failed('日次集計', new RangeError('x'), { log: { spreadsheetId: 'NO_SUCH' }, notify: { to: TO } });
+  assert.equal(res.errorType, 'RangeError');
+  assert.ok(env.MailApp.sent.length >= 1);
+});

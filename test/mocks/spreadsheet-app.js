@@ -84,6 +84,12 @@ function createSheet(name) {
           meta.fontWeights.push({ row, col, numRows, numCols, w });
           return range;
         },
+        clearFormat() {
+          meta.formats = meta.formats.filter((f) =>
+            f.row + f.numRows - 1 < row || f.row > row + numRows - 1 || f.col + f.numCols - 1 < col || f.col > col + numCols - 1);
+          meta.clearFormatCalls = (meta.clearFormatCalls || 0) + 1;
+          return range;
+        },
         setDataValidation(rule) {
           meta.validations = meta.validations || [];
           meta.validations.push({ row, col, numRows, numCols, rule });
@@ -111,6 +117,11 @@ function createSheet(name) {
     },
     getFrozenRows: () => meta.frozenRows,
     // --- テスト用 ---
+    /** そのセルに今ついている表示形式（なければ null） */
+    formatAt(r, c) {
+      const hit = meta.formats.filter((f) => r >= f.row && r < f.row + f.numRows && c >= f.col && c < f.col + f.numCols);
+      return hit.length ? hit[hit.length - 1].fmt : null;
+    },
     values() {
       return rows.map((r) => r.slice());
     }

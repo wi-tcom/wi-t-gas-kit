@@ -12,7 +12,7 @@
  */
 
 /** この見本の版。変えたら CHANGELOG.md に書く。 */
-var CSV_RECONCILE_VERSION = '1.0.0';
+var CSV_RECONCILE_VERSION = '1.1.0';
 
 /** コードで決めている値（先方ごとには変えない）。先方ごとに変える値は CSV_RECONCILE_SETTINGS（設定シート）へ。 */
 var CSV_RECONCILE = {
@@ -82,7 +82,7 @@ function runCsvReconcile() {
     csvReconcileAlert_('設定がまだ用意されていません（版上げの途中かもしれません）。メニュー「照合 → 設定と表を用意する」を実行してから、もう一度実行してください。');
     return null;
   }
-  var s = csvReconcileSettingsOrAlert_(ss);
+  var s = csvReconcileSettingsOrAlert_(ss, true);
   if (!s) return null;
 
   var left = csvReconcileReadTable_(ss, s.leftSheet);
@@ -313,17 +313,43 @@ function csvReconcileSettingsError_(key, what) {
   return e;
 }
 
-/** 設定を読む。設定の誤りは日本語で知らせて null（通知先も設定なので、メールでは知らせられない） */
-function csvReconcileSettingsOrAlert_(ss) {
+/**
+ * 設定を読む。設定の誤りは日本語で知らせて null。
+ * record なら（照合するとき）、実行記録にも「失敗」と残す。画面がないときはメールで知らせ、投げ直す（実行数の画面で「失敗」になる）。
+ */
+function csvReconcileSettingsOrAlert_(ss, record) {
   try {
     return csvReconcileReadSettings_(ss);
   } catch (e) {
-    if (e && e.name === 'SettingsError') {
-      csvReconcileAlert_(e.message + '「設定」シートを直してから、もう一度実行してください。');
-      return null;
-    }
-    throw e;
+    if (!(e && e.name === 'SettingsError')) throw e;
+    var shown = csvReconcileAlert_(e.message + '「設定」シートを直してから、もう一度実行してください。');
+    if (!record) return null;
+    csvReconcileRecordSettingsError_(ss, e, shown);
+    if (!shown) throw e;
+    return null;
   }
+}
+
+/**
+ * 設定の誤りを、実行記録に「失敗」（エラー種別 SettingsError）と残す（実機確認 F7）。
+ * 実行記録のシート名と通知先は、その項目だけを読む。シート名が読めなければ既定の値にする。
+ * 画面に出せなかったとき（定時・続きのトリガー・エディタから動かしたとき）だけ、メールでも知らせる（1 時間に 1 通まで）。
+ */
+function csvReconcileRecordSettingsError_(ss, error, shown) {
+  var one = function (key, fallback) {
+    var item = CSV_RECONCILE_SETTINGS.filter(function (it) { return it.key === key; });
+    try {
+      return WitGas.settings.read({ spreadsheet: ss, sheetName: CSV_RECONCILE.settingsSheet, items: item })[key] || fallback;
+    } catch (e) {
+      return fallback;
+    }
+  };
+  var defaultLog = CSV_RECONCILE_SETTINGS.filter(function (it) { return it.key === '実行記録のシート'; })[0].value;
+  var to = shown ? null : one('失敗の通知先', null);
+  WitGas.guard.failed(CSV_RECONCILE.name, error, {
+    log: { spreadsheet: ss, sheetName: one('実行記録のシート', defaultLog), matchTimeZone: true },
+    notify: to ? { to: to, linkUrl: ss.getUrl() } : false
+  });
 }
 
 /**
@@ -368,7 +394,9 @@ function csvReconcileReadTable_(ss, name) {
 function csvReconcileAlert_(message) {
   try {
     SpreadsheetApp.getUi().alert(message);
+    return true;
   } catch (e) {
     console.log('[CSV照合] ' + message);
+    return false;
   }
 }

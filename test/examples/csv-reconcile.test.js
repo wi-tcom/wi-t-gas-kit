@@ -261,7 +261,7 @@ test('設定シートの値で、キー・比べる列・列の対応・呼び�
   assert.ok(values('照合結果').some((row) => row[0] === '会計だけ' && row[1] === 'D-2'));
 });
 
-test('設定の値がおかしいときは、日本語で知らせて何もしない（項目名だけで、値は出さない）', () => {
+test('設定の値がおかしいときは、日本語で知らせて照合しない。実行記録に「失敗／SettingsError」と残す（項目名だけで、値は出さない）', () => {
   const { env, ss, values, run } = setup();
   env.context.setupCsvReconcileSample();
   const cases = [
@@ -277,8 +277,24 @@ test('設定の値がおかしいときは、日本語で知らせて何もし�
     assert.equal(env.SpreadsheetApp.ui.alerts.slice(-1)[0], message + '「設定」シートを直してから、もう一度実行してください。');
     setSetting(ss, key, keep);
   }
-  assert.equal(values('実行記録'), null);
-  assert.equal(env.MailApp.sent.length, 0);
+  const log = values('実行記録').slice(1);
+  assert.equal(log.length, 4);
+  assert.ok(log.every((r) => r[3] === '失敗' && r[5] === 'SettingsError'));
+  assert.ok(!JSON.stringify(log).includes('山田太郎'));
+  assert.equal(env.MailApp.sent.length, 0, '画面で知らせたので、メールは送らない');
+  assert.equal(values('照合結果'), null);
+});
+
+test('設定の誤り：画面がない（エディタから動かした）ときは、失敗の通知先にメールで知らせ、投げ直す', () => {
+  const { env, ss, values, run } = setup();
+  env.context.setupCsvReconcileSample();
+  setSetting(ss, '失敗の通知先', 'admin@example.org');
+  setSetting(ss, '比べる列', '');
+  env.SpreadsheetApp.withoutUi();
+  assert.throws(() => run(), (e) => e.name === 'SettingsError');
+  assert.equal(values('実行記録').slice(1)[0][5], 'SettingsError');
+  assert.equal(env.MailApp.sent.length, 1);
+  assert.equal(env.MailApp.sent[0].to, 'admin@example.org');
 });
 
 test('点検：通知先を変えていれば問題なし。見出しの不足やスキーマの版の違いを並べる（直しはしない）', () => {
@@ -287,7 +303,7 @@ test('点検：通知先を変えていれば問題なし。見出しの不足�
   setSetting(ss, '失敗の通知先', 'team@example.jp');
   const ok = env.context.checkCsvReconcile();
   assert.equal(ok.ok, true);
-  assert.match(env.SpreadsheetApp.ui.alerts.slice(-1)[0], /点検：問題は見つかりませんでした（CSV照合（csv-reconcile） 1\.0\.0、スキーマの版 1）/);
+  assert.match(env.SpreadsheetApp.ui.alerts.slice(-1)[0], /点検：問題は見つかりませんでした（CSV照合（csv-reconcile） 1\.1\.0、スキーマの版 1）/);
 
   ss.getSheetByName('CSV貼り付け').getRange(1, 3, 1, 1).setValues([['振込額']]);
   env.PropertiesService.getScriptProperties().setProperty('WitGas.schema:csvReconcile', '0');

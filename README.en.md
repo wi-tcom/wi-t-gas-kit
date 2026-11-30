@@ -24,10 +24,10 @@ Rather than scaffolding or feature snippets, this kit focuses on operational par
 
 | Example | Description | Status |
 |---------|-------------|--------|
-| [CSV reconciliation](examples/csv-reconcile/README.en.md) | Match a books sheet against an imported CSV by invoice number and write the result to a sheet (run from the menu); settings sheet and upgrade steps (version 1.0.0) | Implemented (partly verified on GAS: E1–E5, E7, E8 passed; E6 not yet; see [results](docs/manual-check.md), Japanese) |
-| [Batch PDF documents](examples/pdf-batch/README.en.md) | One quotation PDF per row into a folder the script creates; resumable, settings sheet, upgrade steps (version 1.0.0) | Implemented (Node tests only; not yet verified on GAS; probe P0 done) |
-| [GAS inspection](examples/gas-inspect/README.en.md) | Add one file to a GAS project already in use to inspect triggers, scopes, the 6-minute limit and failure handling, and write a handover sheet; added only with the client's consent and removed afterwards (version 1.0.0) | Implemented (Node tests only; not yet verified on GAS) |
-| [Form → approval → notification](examples/form-approval/README.en.md) | Import form responses into an approval sheet every 10 minutes; when the approver chooses approve or return, email the applicant. Never sends twice; settings sheet and upgrade steps (version 1.0.0) | Implemented (Node tests only; not yet verified on GAS) |
+| [CSV reconciliation](examples/csv-reconcile/README.en.md) | Match a books sheet against an imported CSV by invoice number and write the result to a sheet (run from the menu); settings sheet and upgrade steps (version 1.1.0) | Implemented (verified on GAS with 1.0.0: E1–E5 and E7–E12 passed; E6 and the 1.1.0 fixes not yet; see [results](docs/manual-check.md), Japanese) |
+| [Batch PDF documents](examples/pdf-batch/README.en.md) | One quotation PDF per row into a folder the script creates; resumable, settings sheet, upgrade steps (version 1.1.0) | Implemented (verified on GAS with 1.0.0: A1–A10 passed; viewing the A2 PDFs and the 1.1.0 fixes not yet; see [results](docs/manual-check.md), Japanese) |
+| [GAS inspection](examples/gas-inspect/README.en.md) | Add one file to a GAS project already in use to inspect triggers, scopes, the 6-minute limit and failure handling, and write a handover sheet; added only with the client's consent and removed afterwards (version 1.0.1) | Implemented (verified on GAS with 1.0.0: I1–I8 passed; the 1.0.1 fix not yet; see [results](docs/manual-check.md), Japanese) |
+| [Form → approval → notification](examples/form-approval/README.en.md) | Import form responses into an approval sheet every 10 minutes; when the approver chooses approve or return, email the applicant. Never sends twice; settings sheet and upgrade steps (version 1.1.0) | Implemented (verified on GAS with 1.0.0: F1–F10 passed; the 1.1.0 fixes not yet; see [results](docs/manual-check.md), Japanese) |
 
 ## Installation
 
@@ -134,6 +134,23 @@ function makeInvoices() {   // called by the daily trigger and by the continuati
 - If the notification cannot be sent, it is logged and the original error is still rethrown.
 - The mail includes the run-log URL built from `log.spreadsheetId` (or `log.spreadsheet`), unless `notify.linkUrl` is given.
 - When copying `guard.js`, also copy `lock.js` (and `runlog.js` / `notify.js` if you use logging / notification).
+
+### Failures outside guard: `WitGas.guard.failed(name, error, {log, notify})`
+
+When the `log` / `notify` options themselves come from a settings sheet, failing to read them happens outside `guard`, and nothing reached the run log (on-GAS check F7, 2026-11-28). `WitGas.guard.failed` records such a failure the same way `guard` does (kit 0.5.0+).
+
+```javascript
+var shown = alertIfPossible('The "limit" setting is not a number.');
+WitGas.guard.failed('daily-summary', error, {
+  log: { spreadsheet: ss, sheetName: '実行記録' },   // default name if the log sheet name cannot be read
+  notify: shown ? false : { to: '(address that could be read)' }  // only when no screen
+});
+if (!shown) throw error;                              // so Executions shows a failure
+```
+
+- Writes a failure row (error type only) and notifies if `notify` is given (same job and error type at most once an hour).
+- Takes no lock. Never throws when logging or notifying fails.
+- How the examples use it (screen: tell on screen, do not rethrow; no screen: email and rethrow) and why: [docs/design/failures.md](docs/design/failures.md) (Japanese).
 
 ## WitGas.lock — prevent concurrent runs
 
@@ -457,7 +474,7 @@ Writes the result to a "照合結果" (reconcile result) sheet: counts per categ
 | `includeMatched` | `false` | Also list matched rows. |
 
 - The target sheet must be **empty or a previous `writeReport` output (A1 is "照合日時")**. Any other sheet is left untouched and an error is thrown.
-- A previous report is cleared before writing.
+- A previous report is cleared before writing, including its number formats such as dates (kit 0.5.0+; on-GAS check E9 showed a number displayed as a date).
 - Column widths are set only when the sheet is new or empty (so the timestamp is not cut off); later writes keep widths the client changed.
 - Values starting with `=`, `+`, `-` or `@` are prefixed with `'` so they are not read as formulas.
 
@@ -535,6 +552,9 @@ function writeHandover() {   // run from the script editor
 - The target sheet must be **empty or a previous handover sheet (A1 is "引き継ぎ書")**; any other sheet is left untouched and an error is thrown.
 - The handover sheet itself is not listed in the sheet structure.
 - Column widths are set only when the sheet is created. Values starting with `=`, `+`, `-` or `@` are prefixed with `'`.
+- Rewriting also clears the previous number formats (kit 0.5.0+).
+- With `headers: false` (default) the header column says "（書かない設定。業務データが載らないように）" (not written, by setting) so it is not mistaken for a read failure (kit 0.5.0+).
+- **Settings (`settings`) are written as given** (only `secret: true` items are hidden). Notification addresses are shown because whoever takes over needs to know them. Script property values are always hidden because they may hold secrets such as API keys.
 
 ## WitGas.settings — settings sheet
 
@@ -575,7 +595,7 @@ WitGas.migrate.needed({ key: 'pdfBatch', steps: STEPS });
 
 ## Part versions
 
-- The kit version is `WitGas.version` (now `0.4.0`); every part has the same `VERSION` (`WitGas.lock.VERSION`, ...).
+- The kit version is `WitGas.version` (now `0.5.0`); every part has the same `VERSION` (`WitGas.lock.VERSION`, ...).
 - Upgrade by replacing the files in `src/`; do not edit parts by hand (client-specific changes go in the example's `main.js`).
 - The handover document lists the parts and versions and marks any part whose version differs from the kit.
 - Rationale: [docs/design/versioning.md](docs/design/versioning.md) (Japanese).

@@ -4,7 +4,7 @@
 
 Inspect a GAS project the client already uses by adding a single file. It looks at triggers, scopes, the 6-minute limit and failure handling, writes the findings to an "点検結果" (inspection result) sheet, and writes versions, triggers, scopes, properties (values hidden) and the sheet structure to an "引き継ぎ書" (handover) sheet. When the inspection is over, remove what you added and restore the project.
 
-- Version: `1.0.0` (`GAS_INSPECT_VERSION` in `main.js`; changes in [CHANGELOG.md](CHANGELOG.md), Japanese)
+- Version: `1.0.1` (`GAS_INSPECT_VERSION` in `main.js`; changes in [CHANGELOG.md](CHANGELOG.md), Japanese)
 - Parts: `version.js`, `handover.js` (`parts.json`). The parts are enclosed inside the inspection file; the client's global `WitGas` is never touched.
 - File to add: `wit-inspect.js` (one file created in `dist/gas-inspect/` by `npm run example:build -- gas-inspect`)
 
@@ -104,7 +104,7 @@ At most these two scopes are added for the inspection (the two in this example's
 
 - No settings sheet and no `migrate()`: there is nothing to change per client, and the file is added and removed for every inspection.
 - To upgrade, replace the contents of the `wit-inspect` file with the new version. The "点検結果" sheet is rewritten every time.
-- The version appears in row 2 of the result (`gas-inspect 1.0.0`).
+- The version appears in row 2 of the result (`gas-inspect 1.0.1`).
 
 ## Tests
 

@@ -141,7 +141,7 @@ test('シートの構成：シート名・行数・列数を書く。見出し�
   env.WitGas.handover.write();
   const rows = trim(section('シートの構成'));
   assert.deepEqual(rows[0], ['シート', '行数', '列数', '見出し（1 行目）']);
-  assert.deepEqual(rows.slice(1), [['請求', 2, 3]], '引き継ぎ書のシートそのものは出さない');
+  assert.deepEqual(rows.slice(1), [['請求', 2, 3, '（書かない設定。業務データが載らないように）']], '引き継ぎ書のシートそのものは出さない');
   assert.ok(!JSON.stringify(rows).includes('サンプル商店'));
 
   env.WitGas.handover.write({ headers: true }); // 2 回目（引き継ぎ書のシートがある）でも出さない
@@ -304,4 +304,14 @@ test('kit：よそのプロジェクトを点検するときは、見る部品�
   env.WitGas.handover.write({ kit: { version: '0.1.0', lock: { VERSION: '0.1.0' } } });
   assert.deepEqual(trim(section('版')).slice(1), [['部品集（WitGas.version）', '0.1.0'], ['WitGas.lock', '0.1.0']]);
   assert.throws(() => env.WitGas.handover.write({ kit: 'x' }), /opts\.kit must be an object or null/);
+});
+
+test('書き直すとき、前の回の表示形式を消す', () => {
+  const { env, ss } = setup();
+  env.WitGas.handover.write();
+  const sheet = ss.getSheetByName('引き継ぎ書');
+  sheet.getRange(5, 2, 1, 1).setNumberFormat('yyyy/mm/dd');
+  env.WitGas.handover.write();
+  assert.equal(sheet.formatAt(5, 2), null);
+  assert.equal(sheet.formatAt(1, 2), 'yyyy-mm-dd hh:mm:ss');
 });
