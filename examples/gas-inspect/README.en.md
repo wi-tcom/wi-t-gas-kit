@@ -27,6 +27,8 @@ Inspect a GAS project the client already uses by adding a single file. It looks 
    - `https://www.googleapis.com/auth/spreadsheets.currentonly`
 4. **Run**: choose `witInspect` in the editor and click "Run". If the authorization screen appears, review it with the client before allowing.
    - Only the triggers created by the person running it are visible. **Have the person who created the triggers (usually the client's staff) run it.**
+   - The authorization screen appears on the first run after adding the file, and after adding scopes to `appsscript.json`: expect one or two per inspection (on-GAS check, 2026-11-28).
+   - The inspection file itself asks only for the trigger list (`script.scriptapp`) and this spreadsheet (`spreadsheets.currentonly`). Version 1.0.0 also asked for all of Gmail (`https://mail.google.com/`) because of how a word in the code was written (fixed in 1.0.1; to be confirmed on GAS in I9). If other scopes appear, check that the client's project already uses them.
 5. **Read the results**: go through "点検結果" and "引き継ぎ書" with the client.
 6. **Clean up (restore)**:
    1. Delete the `wit-inspect` file.
