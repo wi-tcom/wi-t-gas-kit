@@ -379,3 +379,17 @@ test('writeReport：シートを新しく作るときだけ列幅を決める（
   env.WitGas.reconcile.writeReport(r, { spreadsheetId: 'SS' });
   assert.equal(sheet._meta.columnWidths[2], 300);
 });
+
+test('writeReport：書き直すとき、前の回の表示形式（日付など）を消す（数が日付に見えない）', () => {
+  const env = createGasEnv();
+  const ss = env.SpreadsheetApp.addSpreadsheet('SS');
+  const r = env.WitGas.reconcile.compare(LEFT, RIGHT, { key: '請求番号' });
+  env.WitGas.reconcile.writeReport(r, { spreadsheetId: 'SS' });
+  const sheet = ss.getSheetByName('照合結果');
+  // 前の回に、このセルに日付が入っていて、Sheets が日付の表示形式をつけた
+  sheet.getRange(12, 6, 1, 1).setNumberFormat('yyyy/mm/dd');
+  env.WitGas.reconcile.writeReport(r, { spreadsheetId: 'SS' });
+  assert.equal(report(env, ss)[11][5], 2500);
+  assert.equal(sheet.formatAt(12, 6), null);
+  assert.equal(sheet.formatAt(1, 2), 'yyyy-mm-dd hh:mm:ss', '照合日時の表示形式はつけ直す');
+});

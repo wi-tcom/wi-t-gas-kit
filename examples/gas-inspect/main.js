@@ -16,7 +16,7 @@
  */
 
 /** この見本の版。変えたら CHANGELOG.md に書く。 */
-var GAS_INSPECT_VERSION = '1.0.0';
+var GAS_INSPECT_VERSION = '1.0.1';
 
 var GAS_INSPECT = {
   sheetName: '点検結果',
@@ -63,6 +63,12 @@ var GAS_INSPECT_STANDARD_NAMES = [
   'parseInt', 'parseFloat', 'isNaN', 'isFinite', 'encodeURI', 'encodeURIComponent', 'decodeURI', 'decodeURIComponent',
   'escape', 'unescape', 'eval', 'globalThis', 'console', 'Logger'
 ];
+
+/**
+ * メールを送るコードを探す正規表現。サービスの名前を正規表現のリテラルに書くと、GAS が権限を推し量るときに
+ * そのサービスの権限（Gmail など）を求めてしまう（実機確認 I 系）。名前を分けた文字から作る。
+ */
+var GAS_INSPECT_MAIL_SEND = new RegExp('\\b(' + 'Mail' + 'App|' + 'Gm' + 'ailApp)\\s*\\.\\s*send');
 
 /** インストール型のトリガーに付けると、シンプルトリガーとしても動く名前 */
 var GAS_INSPECT_SIMPLE_NAMES = ['onOpen', 'onEdit', 'onSelectionChange', 'onInstall'];
@@ -282,7 +288,7 @@ function gasInspectCheckHandlers_(add, triggers, functions) {
     }
 
     var hasCatch = /\bcatch\s*[({]/.test(code);
-    var tells = /\b(MailApp|GmailApp)\s*\.\s*send/.test(code) || /WitGas\.notify\./.test(code);
+    var tells = GAS_INSPECT_MAIL_SEND.test(code) || /WitGas\.notify\./.test(code);
     var rethrows = /\bthrow\b/.test(code);
     if (guarded) {
       add(S.good, '失敗の扱い：' + t.handler, 'WitGas.guard で包んでいる（記録と通知は guard の設定による）。', '', '');

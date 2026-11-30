@@ -15,7 +15,7 @@
  */
 
 /** この見本の版。変えたら CHANGELOG.md に書く。 */
-var PDF_BATCH_VERSION = '1.0.0';
+var PDF_BATCH_VERSION = '1.1.0';
 
 /** コードで決めている値（先方ごとには変えない）。先方ごとに変える値は PDF_BATCH_SETTINGS（設定シート）へ。 */
 var PDF_BATCH = {
@@ -92,7 +92,7 @@ function runPdfBatch() {
     pdfBatchAlert_('設定と表がまだ用意されていません（版上げの途中かもしれません）。メニュー「帳票 → 設定と表を用意する」を実行してから、もう一度実行してください。');
     return null;
   }
-  var s = pdfBatchSettingsOrAlert_(ss);
+  var s = pdfBatchSettingsOrAlert_(ss, true);
   if (!s) return null;
   var source = ss.getSheetByName(s['明細のシート']);
   if (!source || source.getLastRow() < 2) {
@@ -101,7 +101,7 @@ function runPdfBatch() {
     return null;
   }
 
-  var counts = { created: 0, done: 0, blank: 0, invalid: 0 };
+  var counts = { created: 0, relinked: 0, done: 0, blank: 0, invalid: 0 };
   var res;
   try {
     res = WitGas.guard(PDF_BATCH.name, function (ctx) {
@@ -126,6 +126,7 @@ function runPdfBatch() {
           var fileName = pdfBatchFileName_(s, rec.number);
           // 途中で止まって作成記録に書けなかったときのために、同じ名前のファイルがあれば作らずにそれを記録する（上書きしない）
           var fileId = pdfBatchFindFile_(folderId, fileName);
+          var relinked = !!fileId;
           if (!fileId) {
             fileId = Drive.Files.create(
               { name: fileName, parents: [folderId], mimeType: 'application/pdf' },
@@ -134,11 +135,12 @@ function runPdfBatch() {
           }
           records.appendRow([pdfBatchCell_(rec.number), new Date(), fileId, pdfBatchCell_(fileName)]);
           done[rec.number] = true;
-          counts.created++;
+          // 同じ名前の PDF があって作らなかったものは「記録だけ戻した」と数える（実機確認 A4）
+          if (relinked) counts.relinked++; else counts.created++;
         }
       });
       ctx.setCount(counts.created);
-      ctx.setMessage('作成 ' + counts.created + '、作成済み ' + counts.done + '、番号なし ' + counts.blank +
+      ctx.setMessage('作成 ' + counts.created + '、記録だけ戻した ' + counts.relinked + '、作成済み ' + counts.done + '、番号なし ' + counts.blank +
         '、不備 ' + counts.invalid + '、cursor ' + r.cursor);
       return r;
     }, {
@@ -157,6 +159,7 @@ function runPdfBatch() {
   var text = res.status === 'skipped'
     ? 'ほかの作成が動いているため、今回は動かしませんでした。少し待ってからもう一度実行してください。'
     : 'PDF を ' + counts.created + ' 件作りました（作成済みで飛ばした ' + counts.done + ' 件' +
+      (counts.relinked ? '、PDF がすでにあり作成記録だけ戻した ' + counts.relinked + ' 件' : '') +
       (counts.invalid ? '、数量・単価の不備で飛ばした ' + counts.invalid + ' 件' : '') + '）。' +
       (res.status === 'continued' ? '残りは続きで作ります。' : '');
   pdfBatchToast_(ss, text);
@@ -309,17 +312,44 @@ function pdfBatchReadSettings_(ss) {
   return s;
 }
 
-/** 設定を読む。設定の誤りは日本語で知らせて null（通知先も設定なので、メールでは知らせられない） */
-function pdfBatchSettingsOrAlert_(ss) {
+/**
+ * 設定を読む。設定の誤りは日本語で知らせて null。
+ * record なら（PDF を作るとき）、実行記録にも「失敗」と残す。画面がないとき（続きのトリガーなど）はメールで知らせ、
+ * 投げ直す（実行数の画面で「失敗」になる）。
+ */
+function pdfBatchSettingsOrAlert_(ss, record) {
   try {
     return pdfBatchReadSettings_(ss);
   } catch (e) {
-    if (e && e.name === 'SettingsError') {
-      pdfBatchAlert_(e.message + '「設定」シートを直してから、もう一度実行してください。');
-      return null;
-    }
-    throw e;
+    if (!(e && e.name === 'SettingsError')) throw e;
+    var shown = pdfBatchAlert_(e.message + '「設定」シートを直してから、もう一度実行してください。');
+    if (!record) return null;
+    pdfBatchRecordSettingsError_(ss, e, shown);
+    if (!shown) throw e;
+    return null;
   }
+}
+
+/**
+ * 設定の誤りを、実行記録に「失敗」（エラー種別 SettingsError）と残す（実機確認 F7）。
+ * 実行記録のシート名と通知先は、その項目だけを読む。シート名が読めなければ既定の値にする。
+ * 画面に出せなかったとき（定時・続きのトリガー・エディタから動かしたとき）だけ、メールでも知らせる（1 時間に 1 通まで）。
+ */
+function pdfBatchRecordSettingsError_(ss, error, shown) {
+  var one = function (key, fallback) {
+    var item = PDF_BATCH_SETTINGS.filter(function (it) { return it.key === key; });
+    try {
+      return WitGas.settings.read({ spreadsheet: ss, sheetName: PDF_BATCH.settingsSheet, items: item })[key] || fallback;
+    } catch (e) {
+      return fallback;
+    }
+  };
+  var defaultLog = PDF_BATCH_SETTINGS.filter(function (it) { return it.key === '実行記録のシート'; })[0].value;
+  var to = shown ? null : one('失敗の通知先', null);
+  WitGas.guard.failed(PDF_BATCH.name, error, {
+    log: { spreadsheet: ss, sheetName: one('実行記録のシート', defaultLog), matchTimeZone: true },
+    notify: to ? { to: to, linkUrl: ss.getUrl() } : false
+  });
 }
 
 /** 明細の見出しから列の位置を引く。足りなければ SheetFormatError を投げる（列名だけを書く） */
@@ -468,8 +498,10 @@ function pdfBatchCell_(v) {
 function pdfBatchAlert_(message) {
   try {
     SpreadsheetApp.getUi().alert(message);
+    return true;
   } catch (e) {
     console.log('[帳票PDF] ' + message);
+    return false;
   }
 }
 

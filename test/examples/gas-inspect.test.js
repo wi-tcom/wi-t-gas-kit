@@ -84,7 +84,7 @@ test('足すのは WIT_INSPECT と witInspect の 2 つだけ。部品は閉じ�
   env.context.witInspect();
   assert.equal(env.context.WitGas, before);
   assert.deepEqual(Object.keys(env.context.WitGas).sort(), ['lock', 'resume', 'version']);
-  assert.equal(env.context.WIT_INSPECT.VERSION, '1.0.0');
+  assert.equal(env.context.WIT_INSPECT.VERSION, '1.0.1');
 });
 
 test('トリガー：関数がない・同じものが 2 つ・シンプルトリガーと同じ名前・時間主導型の重なりを見分ける', () => {
@@ -212,7 +212,7 @@ test('点検結果シート：まとめ・見出し・最後に「元に戻し�
   assert.equal(res.sheetName, '点検結果');
   const v = ss.getSheetByName('点検結果').values();
   assert.equal(v[0][0], '点検結果');
-  assert.deepEqual(Array.from(v[1].slice(0, 2)), ['点検の版', 'gas-inspect 1.0.0']);
+  assert.deepEqual(Array.from(v[1].slice(0, 2)), ['点検の版', 'gas-inspect 1.0.1']);
   assert.equal(v[4][0], 'まとめ');
   const c = res.counts;
   assert.equal(v[4][1], '直したほうがよい ' + c.fix + ' / 気をつける ' + c.warn + ' / 目で確かめる ' + c.look + ' / よい ' + c.good);
@@ -290,5 +290,14 @@ test('VERSION と CHANGELOG.md の一番上の版が同じ。appsscript.json は
   for (const f of ['README.md', 'README.en.md']) {
     const readme = fs.readFileSync(path.join(DIR, f), 'utf8');
     for (const s of manifest.oauthScopes) assert.ok(readme.includes(s.replace('https://www.googleapis.com/auth/', '')), f + ': ' + s);
+  }
+});
+
+test('ビルドしたファイルの正規表現のリテラルに、権限のいるサービスの名前を書かない（GAS が余計な権限を求めるため。実機確認 I 系）', () => {
+  const services = ['GmailApp', 'MailApp', 'UrlFetchApp', 'DriveApp', 'DocumentApp', 'CalendarApp', 'FormApp'];
+  const literals = CODE.match(/(^|[=(,:!&|?;{}\s])\/(?![/*])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\/[gimsuy]*/gm) || [];
+  assert.ok(literals.length > 10, '正規表現のリテラルを拾えている');
+  for (const lit of literals) {
+    for (const s of services) assert.ok(!lit.includes(s), s + ' in ' + lit);
   }
 });

@@ -16,7 +16,7 @@
  */
 
 /** この見本の版。変えたら CHANGELOG.md に書く。 */
-var FORM_APPROVAL_VERSION = '1.0.0';
+var FORM_APPROVAL_VERSION = '1.1.0';
 
 /** コードで決めている値（先方ごとには変えない）。先方ごとに変える値は FORM_APPROVAL_SETTINGS（設定シート）へ。 */
 var FORM_APPROVAL = {
@@ -107,7 +107,7 @@ function runFormApproval() {
     formApprovalAlert_('設定と表がまだ用意されていません（版上げの途中かもしれません）。メニュー「申請 → 設定と表を用意する」を実行してから、もう一度実行してください。');
     return null;
   }
-  var s = formApprovalSettingsOrTell_(ss);
+  var s = formApprovalSettingsOrTell_(ss, true);
   if (!s) return null;
 
   var c = { imported: 0, sent: 0, noAddress: 0, left: 0, sending: 0 };
@@ -562,23 +562,42 @@ function formApprovalReadSettings_(ss) {
 
 /**
  * 設定を読む。設定の誤りは画面で知らせて null。
- * 定時に動いているとき（画面がない）は気づけないので、「失敗の通知先」だけでも読めればメールで知らせる（1 時間に 1 通まで）。
+ * record なら（取り込む・知らせるとき）、実行記録にも「失敗」と残す。定時に動いているとき（画面がない）は
+ * 気づけないので、「失敗の通知先」だけでも読めればメールで知らせ（1 時間に 1 通まで）、投げ直す（実行数の画面で「失敗」になる）。
  */
-function formApprovalSettingsOrTell_(ss) {
+function formApprovalSettingsOrTell_(ss, record) {
   try {
     return formApprovalReadSettings_(ss);
   } catch (e) {
     if (!(e && e.name === 'SettingsError')) throw e;
-    if (formApprovalAlert_(e.message + '「設定」シートを直してから、もう一度実行してください。')) return null;
-    try {
-      var item = FORM_APPROVAL_SETTINGS.filter(function (it) { return it.key === '失敗の通知先'; });
-      var to = WitGas.settings.read({ spreadsheet: ss, sheetName: FORM_APPROVAL.settingsSheet, items: item })['失敗の通知先'];
-      WitGas.notify.failure({ name: FORM_APPROVAL.name, errorType: 'SettingsError' }, { to: to, linkUrl: ss.getUrl() });
-    } catch (e2) {
-      console.error('[申請の承認] 設定の誤りを知らせられませんでした（' + (e2 && e2.name) + '）');
-    }
+    var shown = formApprovalAlert_(e.message + '「設定」シートを直してから、もう一度実行してください。');
+    if (!record) return null;
+    formApprovalRecordSettingsError_(ss, e, shown);
+    if (!shown) throw e;
     return null;
   }
+}
+
+/**
+ * 設定の誤りを、実行記録に「失敗」（エラー種別 SettingsError）と残す（実機確認 F7）。
+ * 実行記録のシート名と通知先は、その項目だけを読む。シート名が読めなければ既定の値にする。
+ * 画面に出せなかったとき（定時・続きのトリガー・エディタから動かしたとき）だけ、メールでも知らせる（1 時間に 1 通まで）。
+ */
+function formApprovalRecordSettingsError_(ss, error, shown) {
+  var one = function (key, fallback) {
+    var item = FORM_APPROVAL_SETTINGS.filter(function (it) { return it.key === key; });
+    try {
+      return WitGas.settings.read({ spreadsheet: ss, sheetName: FORM_APPROVAL.settingsSheet, items: item })[key] || fallback;
+    } catch (e) {
+      return fallback;
+    }
+  };
+  var defaultLog = FORM_APPROVAL_SETTINGS.filter(function (it) { return it.key === '実行記録のシート'; })[0].value;
+  var to = shown ? null : one('失敗の通知先', null);
+  WitGas.guard.failed(FORM_APPROVAL.name, error, {
+    log: { spreadsheet: ss, sheetName: one('実行記録のシート', defaultLog), matchTimeZone: true },
+    notify: to ? { to: to, linkUrl: ss.getUrl() } : false
+  });
 }
 
 function formApprovalFormatError_(message) {

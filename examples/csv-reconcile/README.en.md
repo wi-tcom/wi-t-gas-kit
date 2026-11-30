@@ -5,7 +5,7 @@
 Matches the "会計" (books) sheet against an imported CSV (e.g. bank deposits) **by invoice number**,
 and writes matched / mismatched / one-side-only rows to a "照合結果" (result) sheet. Run it from the spreadsheet menu.
 
-- Version: `1.0.0` (`CSV_RECONCILE_VERSION` in `main.js`; changes in [CHANGELOG.md](CHANGELOG.md))
+- Version: `1.1.0` (`CSV_RECONCILE_VERSION` in `main.js`; changes in [CHANGELOG.md](CHANGELOG.md))
 - Parts: `version.js`, `lock.js`, `runlog.js`, `notify.js`, `guard.js`, `reconcile.js`, `handover.js`, `settings.js`, `migrate.js` (`parts.json`)
 - Matching uses `WitGas.reconcile`; the run is wrapped with `WitGas.guard`.
 - Each run adds one row (counts only) to the "実行記録" (run log) sheet, and failures are mailed.
@@ -100,7 +100,7 @@ If characters are garbled, re-save the CSV as UTF-8 and import again.
 | 全角と半角を区別しない | はい (yes) | Ignore full-width/half-width differences |
 | 失敗の通知先 | ops@example.com | Failure mail recipient. **Change it.** |
 
-Invalid values show a message naming the item, and nothing runs. The settings sheet survives code replacement.
+Invalid values show a message naming the item, and no matching runs; the run log gets a failure row (error type `SettingsError`). The settings sheet survives code replacement.
 
 ## Permissions
 
@@ -126,6 +126,7 @@ Move the menu code from this example's `onOpen` into your existing `onOpen`; two
 
 | What happened | Screen | Run log | Mail |
 |---------------|--------|---------|------|
+| Invalid setting | Names the item | failure (`SettingsError`) | only without a screen (run from the editor), to the failure address |
 | "会計" or "CSV貼り付け" is empty | A message asking to fill both sheets | not logged | not sent |
 | A column used for matching is missing from a header (wrong CSV format) | Which sheet lacks which column (in Japanese) | failure (`CsvFormatError`) | sent |
 | Any other failure | Apps Script's error display | failure (error type) | sent |
@@ -152,7 +153,14 @@ In the on-GAS check (2026-11-26), attaching the script via Extensions → Apps S
 2. **Replace**: paste the new `main.js`, the parts in `parts.json` and the new `appsscript.json` (or build and `clasp push`).
 3. **Run**: "照合 → 設定と表を用意する". Only pending migration steps run; settings values are kept.
 4. **Check**: "点検する", then "引き継ぎ書を作る" to confirm the version.
-5. **Roll back**: use the copy from step 1.
+5. **Roll back**: use the copy from step 1; run "設定と表を用意する" in it first (see below).
+
+### About copies of the spreadsheet (found in the 2026-11-28 checks on GAS)
+
+- **Script properties are not copied.** The schema version lives in a script property, so running "設定と表を用意する" in the copy says "schema version 0 → 1". Migration steps give the same result however often they run, so the settings sheet and the data stay as they are.
+- **Triggers are not copied.**
+- The copy is a separate project, so the first run there asks for authorization again.
+
 
 ### From the first form (no version number) to 1.0.0
 

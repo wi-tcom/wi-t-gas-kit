@@ -4,7 +4,7 @@
 
 Requests come in through a Google Form; an approver chooses "承認" (approve) or "差し戻し" (return) in the spreadsheet, and the applicant is told the result by email. It runs automatically every 10 minutes.
 
-- Version: `1.0.0` (`FORM_APPROVAL_VERSION` in `main.js`; changes in [CHANGELOG.md](CHANGELOG.md), Japanese)
+- Version: `1.1.0` (`FORM_APPROVAL_VERSION` in `main.js`; changes in [CHANGELOG.md](CHANGELOG.md), Japanese)
 - Parts: `version.js`, `lock.js`, `runlog.js`, `notify.js`, `guard.js`, `handover.js`, `settings.js`, `migrate.js` (`parts.json`)
 - All data is fictional. Sheet names, menu items and settings are in Japanese.
 
@@ -127,6 +127,9 @@ No forms scope is used. Mail is sent with `MailApp`, so no Gmail read scope eith
 - The applicant's email contains the request number, received time, result and comment (it is the notice itself).
 - The approver's email contains only counts and the spreadsheet URL.
 - The run log and failure notices contain only counts (imported, notified, no address, to next run, still sending) and error types.
+- The run log's "件数" (count) column is **the number of applicants notified**; an import-only run shows 0. The breakdown, such as the number imported, is in the message column ("取り込み 2、知らせた 0、…").
+- Failure notices (`[WitGas] 失敗: …`) show the trigger owner's account display name as sender. The "送り主の名前" setting is used only for emails to the approver and applicants (failure notices go to the client's staff, never to applicants).
+- The handover sheet shows the notification addresses as they are, because whoever takes over needs to know where notices go (the same addresses are in the "設定" sheet of the same spreadsheet). Script property values are hidden because they may hold secrets such as API keys.
 - Answers starting with `=` etc. are copied as text, so they never run as formulas.
 
 ## When something fails
@@ -134,14 +137,14 @@ No forms scope is used. Mail is sent with `MailApp`, so no Gmail read scope eith
 | What happened | Screen | Run log | Email |
 |---------------|--------|---------|-------|
 | Settings and sheets not prepared yet | Asks to run "設定と表を用意する" | none | none |
-| Invalid setting | Names the item | none | only on the schedule (no screen), to the failure address |
+| Invalid setting | Names the item | failure (`SettingsError`); if the run-log sheet name itself cannot be read, the default "実行記録" | only on the schedule (no screen), to the failure address (at most once an hour); then rethrown, so Executions shows a failure |
 | No response sheet / missing headers | Names the sheet or columns | failure (`SheetFormatError`) | to the failure address |
 | Could not send mail, etc. | Apps Script error | failure (error type) | to the failure address |
 | Applicant address is not an email address | — | counted as "宛先なし" (no address) | not sent (state "宛先なし（知らせていない）") |
 
 ## How to upgrade
 
-1. **Before**: copy the spreadsheet ("File → Make a copy"); the script is copied too. Triggers are not copied. The linked form may be copied as well, so do not hand out the copy's form; use the copy only for restoring (to be confirmed in manual check F9).
+1. **Before**: copy the spreadsheet ("File → Make a copy"); the script is copied too. Use the copy only for restoring (see "About copies" below).
 2. **Stop**: "定時の動きを止める".
 3. **Replace**: paste the new `main.js` and the parts in `parts.json` (or `npm run example:build -- form-approval` then `clasp push`); use the new `appsscript.json` too.
 4. **Run**: "設定と表を用意する". Only migration steps not yet run are run; the schema version goes up. Running it again changes nothing. Settings are kept.
@@ -150,6 +153,13 @@ No forms scope is used. Mail is sent with `MailApp`, so no Gmail read scope eith
 7. **Rollback**: keep it stopped, paste the "承認" and "設定" sheets from the copy back into the original spreadsheet, and paste the previous version's files. The original spreadsheet is the one linked to the form, so do not swap the whole spreadsheet.
 
 `CHANGELOG.md` records what changes in each version and whether it has migration steps.
+
+### About copies of the spreadsheet (found in the 2026-11-28 checks on GAS)
+
+- **Script properties are not copied.** The schema version lives in a script property, so running "設定と表を用意する" in the copy says "schema version 0 → 1". Migration steps give the same result however often they run, so the settings and the approval rows stay as they are.
+- **Triggers are not copied.**
+- The copy is a separate project, so the first run there asks for authorization again.
+- The "Make a copy" dialog offered no option to copy the form. Whether the form was copied too has **not been checked**. If the copy has a form, do not give it to applicants.
 
 ## How to stop
 

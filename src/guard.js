@@ -233,6 +233,35 @@ WitGas.guard = (function () {
     return typeof n === 'number' && isFinite(n) && n >= 0 && Math.floor(n) === n;
   }
 
-  guard.VERSION = '0.4.0';
+  /**
+   * guard の外で起きた失敗（実行の前に設定を読めなかった、など）を、guard と同じ形で残す。
+   * 実行記録に「失敗」の行を書き、notify があれば知らせる（同じ処理・同じエラー種別は 1 時間に 1 通まで）。
+   * ロックは取らない。記録や通知に失敗しても投げない（ログに残す）。
+   *
+   * @param {string} name 処理名
+   * @param {*} error 起きたエラー（種別だけを使う）
+   * @param {Object} opts
+   * @param {Object|boolean} opts.log 実行記録の設定（WitGas.runlog.append の opts）。残さないなら false
+   * @param {Object|boolean} opts.notify 通知の設定（WitGas.notify.failure の opts）。送らないなら false
+   * @return {{status: 'failure', errorType: string, startedAt: Date, endedAt: Date}}
+   */
+  function failed(name, error, opts) {
+    if (typeof name !== 'string' || name.trim() === '') {
+      throw new TypeError('WitGas.guard.failed: name must be a non-empty string');
+    }
+    if (!opts || typeof opts !== 'object' || opts.log === undefined || opts.notify === undefined) {
+      throw new TypeError('WitGas.guard.failed: opts.log and opts.notify are required (options, or false)');
+    }
+    var cfg = { log: opts.log || null, notify: opts.notify || null };
+    var at = new Date();
+    var errorType = errorType_(error);
+    console.error(LOG_PREFIX + 'failed before run: ' + name + ' (' + errorType + ')');
+    log_(cfg, name, { result: 'failure', startedAt: at, endedAt: at, errorType: errorType });
+    notify_(cfg, name, errorType, at, null);
+    return { status: 'failure', errorType: errorType, startedAt: at, endedAt: at };
+  }
+
+  guard.failed = failed;
+  guard.VERSION = '0.5.0';
   return guard;
 })();

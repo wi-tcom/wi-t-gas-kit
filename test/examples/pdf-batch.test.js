@@ -71,7 +71,7 @@ test('見本のデータ 30 件から PDF を 30 件作り、作成記録に 30 
 
   const log = values('実行記録');
   assert.deepEqual(log[1].slice(2, 6), ['帳票PDF', '成功', 30, '']);
-  assert.match(log[1][6], /^作成 30、作成済み 0、番号なし 0、不備 0、cursor 30$/);
+  assert.match(log[1][6], /^作成 30、記録だけ戻した 0、作成済み 0、番号なし 0、不備 0、cursor 30$/);
   assert.match(ss.toasts.slice(-1)[0].message, /PDF を 30 件作りました/);
   assert.equal(env.MailApp.sent.length, 0);
 });
@@ -100,7 +100,7 @@ test('もう一度作ると、作成済みは飛ばして 0 件', () => {
   assert.equal(pdfs().length, 30);
   const log = values('実行記録');
   assert.deepEqual(log[2].slice(3, 5), ['成功', 0]);
-  assert.match(log[2][6], /^作成 0、作成済み 30/);
+  assert.match(log[2][6], /^作成 0、記録だけ戻した 0、作成済み 30/);
 });
 
 test('作成記録の行を消すと、その帳票だけ作り直す（ファイルが残っていれば作らずに記録だけ戻す）', () => {
@@ -109,8 +109,10 @@ test('作成記録の行を消すと、その帳票だけ作り直す（ファ�
   run();
   const rec = ss.getSheetByName('作成記録');
   rec.deleteRows(2, 1); // Q-0001 の記録を消す（PDF は残っている）
-  run();
+  const res = run();
   assert.equal(pdfs().length, 30, '同じ名前の PDF があるので作らない（上書きもしない）');
+  assert.equal(res.count, 0, '作った数には入れない（実機確認 A4）');
+  assert.equal(ss.toasts.slice(-1)[0].message, 'PDF を 0 件作りました（作成済みで飛ばした 29 件、PDF がすでにあり作成記録だけ戻した 1 件）。');
   assert.equal(values('作成記録').length, 31, '記録は戻る');
 
   // PDF も消してから記録を消すと、作り直す
@@ -183,7 +185,7 @@ test('見積番号が空の行と、数量・単価が数でない行は作ら�
   run();
   assert.equal(pdfs().length, 1);
   const log = values('実行記録')[1];
-  assert.match(log[6], /^作成 1、作成済み 0、番号なし 1、不備 1/);
+  assert.match(log[6], /^作成 1、記録だけ戻した 0、作成済み 0、番号なし 1、不備 1/);
   assert.ok(!JSON.stringify(log).includes('見本商店'));
 });
 
@@ -297,7 +299,7 @@ test('設定シートの値で、題・発行元・列名・フォルダ名を�
   assert.match(pdfs()[0].blob._source, /<h1>納品書<\/h1>[\s\S]*架空の会社/);
 });
 
-test('設定の値がおかしいときは、日本語で知らせて何もしない（項目名だけで、値は出さない）', () => {
+test('設定の値がおかしいときは、日本語で知らせて作らない。実行記録に「失敗／SettingsError」と残す（項目名だけで、値は出さない）', () => {
   const { env, ss, values, run } = setup();
   env.context.setupPdfBatchSample();
   setSetting(ss, '失敗の通知先', '山田太郎');
@@ -308,7 +310,22 @@ test('設定の値がおかしいときは、日本語で知らせて何もし�
   setSetting(ss, '1 回の上限（ミリ秒）', 999999);
   assert.equal(run(), null);
   assert.match(env.SpreadsheetApp.ui.alerts.slice(-1)[0], /「1 回の上限（ミリ秒）」は 1〜360000 の整数/);
-  assert.equal(values('実行記録'), null);
+  const log = values('実行記録').slice(1);
+  assert.equal(log.length, 2, '設定の誤りも実行記録に「失敗」と残す');
+  assert.ok(log.every((r) => r[3] === '失敗' && r[5] === 'SettingsError'));
+  assert.ok(!JSON.stringify(log).includes('山田太郎'));
+  assert.equal(env.MailApp.sent.length, 0, '画面で知らせたので、メールは送らない');
+});
+
+test('設定の誤り：続きのトリガーなど画面がないときは、失敗の通知先に知らせて投げ直す', () => {
+  const { env, ss, values, run } = setup();
+  env.context.setupPdfBatchSample();
+  setSetting(ss, '1 回の上限（ミリ秒）', 0);
+  env.SpreadsheetApp.withoutUi();
+  assert.throws(() => run(), (e) => e.name === 'SettingsError');
+  assert.equal(values('実行記録').slice(1)[0][5], 'SettingsError');
+  assert.equal(env.MailApp.sent.length, 1);
+  assert.match(env.MailApp.sent[0].subject, /失敗: 帳票PDF \(SettingsError\)/);
 });
 
 test('点検：問題がなければそう知らせ、あれば直すことを並べる（直しはしない）', () => {
@@ -316,7 +333,7 @@ test('点検：問題がなければそう知らせ、あれば直すことを�
   env.context.setupPdfBatchSample();
   const ok = env.context.checkPdfBatch();
   assert.equal(ok.ok, true);
-  assert.match(env.SpreadsheetApp.ui.alerts.slice(-1)[0], /点検：問題は見つかりませんでした（帳票 PDF の一括作成（pdf-batch） 1\.0\.0、スキーマの版 1）/);
+  assert.match(env.SpreadsheetApp.ui.alerts.slice(-1)[0], /点検：問題は見つかりませんでした（帳票 PDF の一括作成（pdf-batch） 1\.1\.0、スキーマの版 1）/);
 
   setSetting(ss, '列：単価', '値段');
   env.PropertiesService.getScriptProperties().setProperty('WitGas.schema:pdfBatch', '0');

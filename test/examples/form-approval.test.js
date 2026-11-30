@@ -265,20 +265,39 @@ test('回答のシートの見出しが足りないときは、日本語で知�
   assert.ok(env.MailApp.sent.some((m) => m.to === 'admin@example.org'));
 });
 
-test('設定の誤り：画面があれば画面で知らせる。定時に動いているとき（画面がない）は担当にメールで知らせる', () => {
-  const { env, ss, run } = setup();
+test('設定の誤り：画面があれば画面で知らせる。どちらでも実行記録に「失敗／SettingsError」を残す', () => {
+  const { env, ss, values, run } = setup();
   setSetting(ss, '1 回に知らせる上限', 500);
   assert.equal(run(), null);
   assert.match(env.SpreadsheetApp.ui.alerts.slice(-1)[0], /「1 回に知らせる上限」は 1〜100 の整数/);
   assert.equal(env.MailApp.sent.length, 0);
+  assert.deepEqual(values('実行記録').slice(1).map((r) => [r[2], r[3], r[5]]), [['申請の承認', '失敗', 'SettingsError']]);
+});
 
+test('設定の誤り：定時に動いているとき（画面がない）は、実行記録に残し、担当に知らせ（1 時間に 1 通）、投げ直す（実機確認 F7）', () => {
+  const { env, ss, values, run } = setup();
+  setSetting(ss, '1 回に知らせる上限', 'abc');
   env.SpreadsheetApp.withoutUi();
-  assert.equal(run(), null);
-  assert.equal(env.MailApp.sent.length, 1);
+  assert.throws(() => run(), (e) => e.name === 'SettingsError');
+  env.clock.advance(10 * MIN);
+  env.LockService.newExecution();
+  assert.throws(() => run(), (e) => e.name === 'SettingsError');
+  const log = values('実行記録').slice(1);
+  assert.equal(log.length, 2, '2 回とも実行記録に残る');
+  assert.ok(log.every((r) => r[3] === '失敗' && r[5] === 'SettingsError'));
+  assert.equal(env.MailApp.sent.length, 1, '知らせは 1 時間に 1 通まで');
   assert.equal(env.MailApp.sent[0].to, 'admin@example.org');
-  assert.match(env.MailApp.sent[0].subject, /SettingsError/);
-  run(); // 1 時間に 1 通まで
-  assert.equal(env.MailApp.sent.length, 1);
+  assert.match(env.MailApp.sent[0].subject, /失敗: 申請の承認 \(SettingsError\)/);
+});
+
+test('設定の誤り：実行記録のシート名そのものが空なら、既定の「実行記録」に書く。通知先が読めなければ知らせない', () => {
+  const { env, ss, values, run } = setup();
+  setSetting(ss, '実行記録のシート', '');
+  setSetting(ss, '失敗の通知先', 'abc');
+  env.SpreadsheetApp.withoutUi();
+  assert.throws(() => run(), (e) => e.name === 'SettingsError');
+  assert.equal(values('実行記録').slice(1)[0][5], 'SettingsError');
+  assert.equal(env.MailApp.sent.length, 0);
 });
 
 test('定時の動き：10 分ごとのトリガーを 1 つだけ張る。張り直しても 1 つ。止めると消える', () => {
@@ -337,7 +356,7 @@ test('点検：回答と承認のシートを突き合わせる。見本のア�
   const ok = env.context.checkFormApproval();
   assert.equal(ok.ok, true, ok.problems.join('\n'));
   assert.equal(ok.counts.waiting, 2);
-  assert.match(env.SpreadsheetApp.ui.alerts.slice(-1)[0], /問題は見つかりませんでした（フォーム → 承認 → 通知（form-approval） 1\.0\.0、スキーマの版 1、判断待ち 2 件）/);
+  assert.match(env.SpreadsheetApp.ui.alerts.slice(-1)[0], /問題は見つかりませんでした（フォーム → 承認 → 通知（form-approval） 1\.1\.0、スキーマの版 1、判断待ち 2 件）/);
 
   // 回答のシートの行を消すと気づく
   ss.getSheetByName('フォームの回答 1').deleteRows(2, 1);

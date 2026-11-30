@@ -4,7 +4,7 @@
 
 Turns each row of the "明細" (line items) sheet into one "お見積書" (quotation) PDF and puts them in a Drive folder the script creates. Run it from the spreadsheet menu. Sheet names, menus and messages are in Japanese.
 
-- Version: `1.0.0` (`PDF_BATCH_VERSION` in `main.js`; changes in [CHANGELOG.md](CHANGELOG.md))
+- Version: `1.1.0` (`PDF_BATCH_VERSION` in `main.js`; changes in [CHANGELOG.md](CHANGELOG.md))
 - Parts: `version.js`, `lock.js`, `resume.js`, `runlog.js`, `notify.js`, `guard.js`, `handover.js`, `settings.js`, `migrate.js` (`parts.json`)
 - All data is fictional. The document is styled as a quotation and does not call itself an invoice (tax requirements are out of scope).
 
@@ -54,6 +54,7 @@ The manifest already enables the Drive API (v3), so no editor step is needed wit
 - **Rebuild one**: delete its row in the record sheet and trash its PDF, then run again. If the PDF still exists, it is not recreated (never overwritten); only the record row comes back.
 - **Stop midway**: "作成を途中でやめる" removes the continuation trigger and progress; created PDFs and records stay.
 - **Check**: "点検する" checks the schema version, settings and headers, and lists what to fix (fixes nothing).
+- **Invalid settings**: a message names the item and no PDFs are made; the run log gets a failure row (error type `SettingsError`). Without a screen (continuation trigger, editor) it also emails "失敗の通知先" if that item can be read (at most once an hour) and rethrows, so Executions shows a failure.
 
 ## Permissions
 
@@ -90,7 +91,14 @@ The manifest already enables the Drive API (v3), so no editor step is needed wit
 2. **Replace**: paste the new `main.js`, the parts in `parts.json` and the new `appsscript.json` (or `npm run example:build -- pdf-batch` and `clasp push`).
 3. **Run**: "帳票 → 設定と表を用意する". Only migration steps not yet run will run; settings values are kept. Running it again changes nothing.
 4. **Check**: "点検する", then "引き継ぎ書を作る" to confirm the new version.
-5. **Roll back**: use the copy from step 1; delete any continuation trigger left in the original.
+5. **Roll back**: use the copy from step 1; delete any continuation trigger left in the original. Run "設定と表を用意する" in the copy first (see below).
+
+### About copies of the spreadsheet (found in the 2026-11-28 checks on GAS)
+
+- **Script properties are not copied.** The schema version lives in a script property, so running "設定と表を用意する" in the copy says "schema version 0 → 1". Migration steps give the same result however often they run, so the settings sheet and the data stay as they are.
+- **Triggers are not copied.**
+- The copy is a separate project, so the first run there asks for authorization again.
+- The PDF folder ID is a script property too, so "PDF を作る" in the copy creates a new folder (the PDFs in the old folder stay with the original spreadsheet).
 
 `CHANGELOG.md` records what changed in each version and whether it adds migration steps.
 
