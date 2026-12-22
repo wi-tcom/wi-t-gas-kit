@@ -101,6 +101,10 @@ function createSheet(name) {
       meta.deleteCalls.push([start, howMany]);
       rows.splice(start - 1, howMany);
     },
+    insertColumnAfter(col) {
+      rows.forEach((r) => { while (r.length < col) r.push(''); r.splice(col, 0, ''); });
+      return sheet;
+    },
     setFrozenRows(n) {
       meta.frozenRows = n;
     },

@@ -70,7 +70,7 @@ function setup() {
 }
 
 const msg = (id, time, name, body, update) => ({ message_id: String(id), account: { account_id: 1, name }, body, send_time: at(time), update_time: update || 0 });
-const item = (o) => ({ kind: '追加', todo_id: '', project: 'A', subject: '12本目', stage: '編集', person: '編集さん', task: '初稿を出す', due: '2026-12-23', confidence: '高', message_id: '1', ...o });
+const item = (o) => ({ kind: '追加', todo_id: '', project: 'A', subject: '12本目', requester: '進行さん', request: '12本目の初稿を出してほしい', start: '', planned: '', stage: '編集', person: '編集さん', task: '初稿を出す', due: '2026-12-23', confidence: '高', message_id: '1', ...o });
 const day = (d) => new Date(d.getTime() + 9 * 3600000).toISOString().slice(0, 10);
 
 test('読む → 案ができる → 「反映」を選ぶまで ToDo は変わらない → 反映', () => {
@@ -278,4 +278,53 @@ test('除外の記録：1 メッセージ 1 行で、結果・理由・伏せた
   t.ai.code = 200;
   t.run();
   assert.equal(t.rows('除外の記録').length, 5);
+});
+
+test('依頼者・依頼日・依頼内容・開始日・完了予定日・完了日：反映・更新・完了', () => {
+  const t = setup();
+  t.chat.messages = [msg(1, '2026-12-22T09:00:00', '進行さん', 'a')];
+  t.ai.items = [item({ planned: '2026-12-24', due: '' })];
+  t.run(); t.put('AIの案', 0, '判断', '反映'); t.env.context.applyChatBoard();
+  let todo = t.rows('ToDo')[0];
+  assert.deepEqual([todo['依頼者'], day(todo['依頼日']), todo['依頼内容'], todo['開始日'], day(todo['完了予定日']), todo['期限'], todo['完了日']],
+    ['進行さん', '2026-12-22', '12本目の初稿を出してほしい', '', '2026-12-24', '', '']);
+  assert.equal(t.rows('状況')[0]['目印'], '予定どおり'); // 期限がなくても完了予定日で見る
+  assert.equal(t.rows('状況')[0]['依頼者'], '進行さん');
+
+  t.env.clock.advance(24 * 3600000);
+  t.chat.messages.push(msg(2, '2026-12-23T09:00:00', '編集さん', 'b'));
+  t.ai.items = [item({ kind: '更新', todo_id: 'T-0001', requester: '別の人', request: '別の話', start: '2026-12-23', planned: '2026-12-25', due: '', message_id: '2' })];
+  t.run(); t.put('AIの案', 1, '判断', '反映'); t.env.context.applyChatBoard();
+  todo = t.rows('ToDo')[0];
+  assert.deepEqual([todo['依頼者'], day(todo['依頼日']), day(todo['開始日']), day(todo['完了予定日'])], ['進行さん', '2026-12-22', '2026-12-23', '2026-12-25']);
+
+  t.chat.messages.push(msg(3, '2026-12-23T10:00:00', '編集さん', 'c'));
+  t.ai.items = [item({ kind: '完了', todo_id: 'T-0001', message_id: '3' })];
+  t.run(); t.put('AIの案', 2, '判断', '反映');
+  t.env.clock.advance(24 * 3600000);
+  t.env.context.applyChatBoard();
+  assert.equal(day(t.rows('ToDo')[0]['完了日']), '2026-12-23'); // 反映した日ではなく、終わったと分かった日
+  t.put('ToDo', 0, '状態', '進行中'); t.env.context.applyChatBoard();
+  assert.equal(t.rows('ToDo')[0]['完了日'], '');
+  t.put('ToDo', 0, '状態', '完了'); t.env.context.applyChatBoard();
+  assert.equal(day(t.rows('ToDo')[0]['完了日']), '2026-12-24'); // 手で完了にした日
+});
+
+test('前の版の表に列を足しても、今ある中身は変わらない。何度動かしても同じ', () => {
+  const t = setup();
+  const C = t.env.context.CHAT_BOARD;
+  const added = ['依頼者', '依頼日', '依頼内容', '開始日', '完了予定日', '完了日'];
+  const old = Array.from(C.todo).filter((h) => !added.includes(h));
+  const sh = t.ss.getSheetByName('ToDo');
+  sh.clearContents();
+  sh.appendRow(old);
+  sh.appendRow(old.map((h) => '値:' + h));
+  t.env.PropertiesService.getScriptProperties().setProperty('WitGas.schema:chatBoard', '2');
+  t.env.context.migrateChatBoard();
+  assert.deepEqual(Array.from(sh.values()[0]), Array.from(C.todo));
+  const row = t.rows('ToDo')[0];
+  for (const h of old) assert.equal(row[h], '値:' + h);
+  for (const h of added) assert.equal(row[h], '');
+  t.env.context.chatBoardAddColumns_(t.ss, 'todo');
+  assert.equal(sh.values()[0].length, C.todo.length);
 });
