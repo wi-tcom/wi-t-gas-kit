@@ -445,6 +445,8 @@ test('絵文字だけの返事：意味を添えて渡す。新しい件・完�
   assert.deepEqual(m('(roger)'), ['〔絵文字：了解〕', true]);
   assert.deepEqual(m('👍🏻'), ['👍🏻', true]);
   assert.deepEqual(m('[To:1](bow)！'), ['宛先:〔絵文字：おじぎ〕!', true]);
+  assert.deepEqual(m(':)'), ['〔絵文字：笑顔〕', true]);
+  assert.deepEqual(m('担当：D'), ['担当:D', false]);
   assert.deepEqual(m('OKです(y)'), ['OKです〔絵文字：いいね〕', false]);
   t.chat.messages = [msg(1, '2026-12-22T09:00:00', '進行さん', 'a')];
   t.ai.items = [item()];

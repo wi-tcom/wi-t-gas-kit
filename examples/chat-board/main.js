@@ -73,6 +73,10 @@ var CHAT_BOARD_ICONS = {
 };
 var CHAT_BOARD_ICON_RE = /\((roger|y|nod|shake|bow|please|handshake|clap|quick|cracker|flex|gogo|think|sweat|whew|anger|blush|emo|lightbulb|talk|yawn|dance|inlove|puke|devil|beer|coffee|eat|\^\^;|:\/|\*|h|F|\^)\)/g;
 
+/** 顔文字の記号（前後が空いているときだけ。「担当:D」のような文字は変えない） */
+var CHAT_BOARD_FACES = { ':)': '笑顔', ':(': '悲しい顔', ':D': '大笑い', '8-)': 'クール', ':o': '驚き', ';)': 'ウインク', ';(': '涙', ':|': '無表情', ':*': '投げキス', ':p': '舌を出す', '|-)': '眠い', ']:)': 'にやり', '8-|': 'メガネ', ':#)': '酔い', ':^)': 'はてな' };
+var CHAT_BOARD_FACE_RE = /(^|\s)(\]:\)|:#\)|:\^\)|8-\)|8-\||\|-\)|[:;][()]|:[Do|*p])(?=\s|$)/g;
+
 /** 日付だけを入れる列の見出し */
 var CHAT_BOARD_DATE_RE = /^(期限|完了予定日\(期限\)|番が回った日|日付|メッセージの日|依頼日|開始日|完了日|最後に動いた日)$/;
 
@@ -524,9 +528,10 @@ function chatBoardMask_(body) {
       count['番号']++;
       return head + '〔番号〕';
     }).trim();
-  var letters = text.replace(CHAT_BOARD_ICON_RE, '').replace(/宛先:(?:全員)?|\(返信\)/g, '').replace(/[\p{Extended_Pictographic}\u{1F3FB}-\u{1F3FF}\uFE0F\u200D\s!！?？。、.~〜ー]/gu, '');
-  var icon = text !== '' && letters === '' && /[\p{Extended_Pictographic}]|\(/u.test(text);
+  var letters = text.replace(CHAT_BOARD_ICON_RE, '').replace(CHAT_BOARD_FACE_RE, '').replace(/宛先:(?:全員)?|\(返信\)/g, '').replace(/[\p{Extended_Pictographic}\u{1F3FB}-\u{1F3FF}\uFE0F\u200D\s!！?？。、.~〜ー]/gu, '');
+  var icon = text !== '' && letters === '' && (/[\p{Extended_Pictographic}]/u.test(text) || text.search(CHAT_BOARD_ICON_RE) >= 0 || text.search(CHAT_BOARD_FACE_RE) >= 0);
   text = text.replace(CHAT_BOARD_ICON_RE, function (m, k) { return '〔絵文字：' + CHAT_BOARD_ICONS[k] + '〕'; });
+  text = text.replace(CHAT_BOARD_FACE_RE, function (m, head, k) { return head + '〔絵文字：' + CHAT_BOARD_FACES[k] + '〕'; });
   var cut = text.length > CHAT_BOARD.maxBody;
   return { text: text.slice(0, CHAT_BOARD.maxBody), count: count, icon: icon, cut: cut };
 }
