@@ -4,7 +4,7 @@
 
 Reads one Chatwork room every 15 minutes. Claude drafts "who acts next, what, by when". Nothing changes in the to-do sheet until a person picks 「反映」 (apply). Due dates then go to a dedicated Google Calendar.
 
-**Status: 0.4.0 (additions in 0.4.0 are not yet verified on real GAS). Verified on real GAS on 2026-12-22: setup, sample chat via the Claude API, the exclusion log, applying drafts, and creating and removing calendar events. Reading from Chatwork and the scheduled run are not yet verified.**
+**Status: 0.4.0. Verified on real GAS on 2026-12-22: setup, migration, sample chat via the Claude API, the exclusion log, applying drafts, the day counts in 状況 and 注目トップ10, the Data Studio pages, and creating and removing calendar events. Reading from Chatwork and the scheduled run are not yet verified.**
 
 - Setup: build with `npm run example:build -- chat-board`, add the files to a sheet-bound script, and put `CLAUDE_API_KEY` and `CHATWORK_TOKEN` in Script Properties. Then run the menu items in order: prepare, try the sample chat, fill in the settings sheet, start.
 - Sent to the AI: display names and text of messages after the start date, and open to-dos. Not sent: messages containing the blocked words, quotes, attachments. E-mail addresses, phone numbers and URLs are masked. Filtering is by fixed words, so get the room members' consent first.
