@@ -231,7 +231,7 @@ function chatBoardRun_(mode) {
   var res;
   try {
     res = WitGas.guard(CHAT_BOARD.name, function (ctx) {
-      chatBoardApply_(ss, c);
+      chatBoardApply_(ss, c, s);
       // 読み取り・カレンダー・メールのどれかが失敗しても、ほかは進める。失敗は最後に知らせる
       var failed = null;
       var step = function (fn) { try { fn(); } catch (e) { failed = failed || e; } };
@@ -268,7 +268,8 @@ function chatBoardRun_(mode) {
 
 // ---- 1. 案を ToDo に入れる ----
 
-function chatBoardApply_(ss, c) {
+function chatBoardApply_(ss, c, s) {
+  var people = chatBoardPeople_(ss, s);
   var plan = chatBoardTable_(ss, 'plan');
   var todo = chatBoardTable_(ss, 'todo');
   var movedOn = {}; // ToDo の番号 → 動いたと分かった日
@@ -311,9 +312,25 @@ function chatBoardApply_(ss, c) {
     var done = row['ステータス'] === CHAT_BOARD.states.done;
     if (done && row['完了日'] === '') chatBoardSet_(todo, i, { '完了日': chatBoardDate_(chatBoardDay_(new Date())) });
     if (!done && row['ステータス'] !== '' && row['完了日'] !== '') chatBoardSet_(todo, i, { '完了日': '' });
+    chatBoardSameName_(todo, i, people);
     chatBoardMoved_(todo, i, movedOn);
   });
   SpreadsheetApp.flush();
+}
+
+/** 「確認」と「確認さん」のような書き方の違いをそろえる。書き方だけの直しは「動いた」と数えない */
+function chatBoardSameName_(todo, i, people) {
+  var row = todo.rows[i];
+  if (row['番号'] === '') return;
+  var next = {};
+  ['次に動く人', '依頼者'].forEach(function (k) {
+    var n = chatBoardName_(row[k], people);
+    if (n !== row[k]) next[k] = n;
+  });
+  if (!Object.keys(next).length) return;
+  var mark = [row['ステータス'], row['今の段階'], row['次に動く人']].join('|');
+  if (next['次に動く人'] && row['動きの控え'] === mark) next['動きの控え'] = [row['ステータス'], row['今の段階'], next['次に動く人']].join('|');
+  chatBoardSet_(todo, i, next);
 }
 
 /** ステータス・段階・次に動く人のどれかが変わっていたら「最後に動いた日」を直す（手で直したときも） */
@@ -718,7 +735,7 @@ function chatBoardProgress_(t, flow) {
   var since = chatBoardDayOf_(t['番が回った日']);
   return {
     text: (flow.indexOf(step) + 1) + '/' + flow.length, rest: step.checks.filter(function (c) { return have.indexOf(c) < 0; }),
-    guide: step.days !== null && since ? chatBoardAddDays_(since, step.days) : ''
+    guide: step.days !== null && since && !chatBoardDayOf_(t['完了予定日(期限)']) ? chatBoardAddDays_(since, step.days) : ''
   };
 }
 
