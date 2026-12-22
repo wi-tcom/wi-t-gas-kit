@@ -16,7 +16,7 @@
  */
 
 /** この見本の版。変えたら CHANGELOG.md に書く。 */
-var CHAT_BOARD_VERSION = '0.1.0';
+var CHAT_BOARD_VERSION = '0.2.0';
 
 var CHAT_BOARD = {
   name: 'チャットの読み取り',
@@ -33,11 +33,14 @@ var CHAT_BOARD = {
   maxTokens: 8000,
   maxBody: 4000,
   placeholder: 'ops@example.com',
-  sheets: { todo: 'ToDo', plan: 'AIの案', now: '状況', trend: '推移', log: '実行記録' },
+  sheets: { todo: 'ToDo', plan: 'AIの案', now: '状況', trend: '推移', check: '除外の記録', log: '実行記録' },
   todo: ['番号', '案件', '何の件', '今の段階', '次に動く人', 'やる事', '期限', '番が回った日', '状態', '元のメッセージ', '案の番号', '予定', '予定の控え'],
   plan: ['案の番号', '読んだ日時', '種類', 'ToDoの番号', '案件', '何の件', '今の段階', '次に動く人', 'やる事', '期限', '確かさ', '元のメッセージ', '判断', '状態', 'メッセージの日', '読み取り'],
   now: ['番号', '案件', '何の件', '今の段階', '次に動く人', 'やる事', '期限', '目印', '止まった日数', '並び順', '更新日時'],
   trend: ['日付', '進行中', '期限切れ', '今日・明日まで', '声かけ', '空欄あり', '完了（累計）'],
+  check: ['読んだ日時', 'メッセージの日', '元のメッセージ', '結果', '外した理由', 'メール', '番号', 'URL', '引用', '添付', '件数', '読み取り'],
+  checkResults: { blocked: '丸ごと外した', masked: '一部を伏せて渡した', passed: 'そのまま渡した', empty: '渡す中身なし' },
+  maxCheckRows: 5000,
   states: { open: '進行中', hold: '休止', done: '完了' },
   judgments: ['反映', '見送り'],
   marks: ['期限切れ', '今日まで', '明日まで', '声かけ', '人を入れる', '期限を入れる', '予定どおり']
@@ -65,6 +68,10 @@ var CHAT_BOARD_STEPS = [{
     WitGas.settings.ensure({ spreadsheet: ss, sheetName: CHAT_BOARD.settingsSheet, items: CHAT_BOARD_SETTINGS });
     ['todo', 'plan', 'now', 'trend'].forEach(function (k) { chatBoardTable_(ss, k); });
   }
+}, {
+  version: 2,
+  name: '除外の記録の表を用意する',
+  run: function () { chatBoardTable_(SpreadsheetApp.getActiveSpreadsheet(), 'check'); }
 }];
 
 var CHAT_BOARD_SCOPES = [
@@ -222,15 +229,29 @@ function chatBoardRead_(ss, s, c, sample) {
 
   var words = chatBoardSplit_(s['AIに渡さない言葉']);
   var safe = [];
+  var checks = [];
   fresh.forEach(function (m) {
     var body = String(m.body || '');
-    if (body === '[deleted]') return;
-    if (words.some(function (w) { return body.indexOf(w) >= 0; })) { c.blocked++; return; }
-    var text = chatBoardClean_(body);
+    var R = CHAT_BOARD.checkResults;
+    var check = {
+      '読んだ日時': new Date(), 'メッセージの日': chatBoardDate_(chatBoardDay_(new Date(m.send_time * 1000))),
+      '元のメッセージ': chatBoardLink_(room, m.message_id), '件数': 1
+    };
+    checks.push(check);
+    if (body === '[deleted]') { check['結果'] = R.empty; check['外した理由'] = '消されたメッセージ'; return; }
+    var hit = words.filter(function (w) { return body.indexOf(w) >= 0; });
+    if (hit.length) { c.blocked++; check['結果'] = R.blocked; check['外した理由'] = '言葉：' + hit.join('、'); return; }
+    var masked = chatBoardMask_(body);
+    var text = masked.text;
+    var hidden = [];
+    ['メール', '番号', 'URL', '引用', '添付'].forEach(function (k) { check[k] = masked.count[k]; if (masked.count[k]) hidden.push(k); });
+    check['結果'] = !text ? R.empty : hidden.length ? R.masked : R.passed;
+    check['外した理由'] = hidden.join('、');
     if (text) safe.push({ id: String(m.message_id), name: String(m.account && m.account.name || ''), day: chatBoardDay_(new Date(m.send_time * 1000)), text: text });
   });
 
   var batch = chatBoardHash_(room + '|' + fresh.map(function (m) { return m.message_id + ':' + (m.update_time || 0); }).join(','));
+  chatBoardCheckLog_(ss, checks, batch);
   var plan = chatBoardTable_(ss, 'plan');
   // 案を書いたあと、読んだ印を付ける前に止まっていたら、AI には渡し直さない
   if (safe.length > 0 && chatBoardFind_(plan.rows, '読み取り', batch) < 0) {
@@ -243,7 +264,7 @@ function chatBoardRead_(ss, s, c, sample) {
       if (!p) { c.dropped++; return; }
       p['案の番号'] = chatBoardNext_(plan.rows.concat(rows), '案の番号', 'P-');
       p['読んだ日時'] = new Date();
-      p['元のメッセージ'] = sample ? p.message : 'https://www.chatwork.com/#!rid' + room + '-' + p.message;
+      p['元のメッセージ'] = chatBoardLink_(room, p.message);
       p['状態'] = '未判断';
       p['読み取り'] = batch;
       rows.push(p);
@@ -271,20 +292,43 @@ function chatBoardFetchMessages_(room, token) {
   return JSON.parse(r.getContentText() || '[]');
 }
 
-/** Chatwork の記号を外し、連絡先と URL を伏せる */
-function chatBoardClean_(body) {
-  return body
-    .replace(/\[qt\][\s\S]*?\[\/qt\]/g, '')
-    .replace(/\[code\][\s\S]*?\[\/code\]/g, '')
-    .replace(/\[download:[^\]]*\][\s\S]*?\[\/download\]/g, '（添付）')
+function chatBoardLink_(room, id) {
+  return room === 'sample' ? String(id) : 'https://www.chatwork.com/#!rid' + room + '-' + id;
+}
+
+/**
+ * AI に渡す前の確かめの記録。1 メッセージ 1 行。本文は書かず、結果・外した理由・伏せた数だけを残す。
+ * AI に渡す直前に書く（AI が失敗しても残る）。やり直しのときは同じ行を増やさない。
+ */
+function chatBoardCheckLog_(ss, checks, batch) {
+  var table = chatBoardTable_(ss, 'check');
+  if (chatBoardFind_(table.rows, '読み取り', batch) >= 0) return;
+  checks.forEach(function (k) { k['読み取り'] = batch; });
+  chatBoardAddAll_(table, checks);
+  var over = table.rows.length - CHAT_BOARD.maxCheckRows;
+  if (over > 0) table.sheet.deleteRows(2, over);
+  SpreadsheetApp.flush();
+}
+
+/** Chatwork の記号を外し、連絡先と URL を伏せる。伏せた数も返す */
+function chatBoardMask_(body) {
+  var count = { 'メール': 0, '番号': 0, 'URL': 0, '引用': 0, '添付': 0 };
+  var hide = function (k, put) { return function () { count[k]++; return put; }; };
+  var text = body
+    .replace(/\[qt\][\s\S]*?\[\/qt\]/g, hide('引用', ''))
+    .replace(/\[code\][\s\S]*?\[\/code\]/g, hide('引用', ''))
+    .replace(/\[download:[^\]]*\][\s\S]*?\[\/download\]/g, hide('添付', '（添付）'))
     .replace(/\[(?:rp|返信)[^\]]*\]/g, '（返信）')
     .replace(/\[To:\d+\]/g, '宛先：')
     .replace(/\[\/?(?:info|title|hr|code|qt|qtmeta|picon|piconname|preview|dtext|toall|task|deleted)\b[^\]\n]*\]/gi, '')
-    .replace(/https?:\/\/[^\s　]+/g, '〔URL〕')
-    .replace(/[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}/g, '〔メール〕')
-    .replace(/(^|[^\d])(\+?\d{1,4}[-ー−(（ ]?\d{1,4}[-ー−)） ]\d{3,4}|0\d{9,10})(?!\d)/g, '$1〔番号〕')
+    .replace(/https?:\/\/[^\s　]+/g, hide('URL', '〔URL〕'))
+    .replace(/[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}/g, hide('メール', '〔メール〕'))
+    .replace(/(^|[^\d])(\+?\d{1,4}[-ー−(（ ]?\d{1,4}[-ー−)） ]\d{3,4}|0\d{9,10})(?!\d)/g, function (m, head) { count['番号']++; return head + '〔番号〕'; })
     .trim().slice(0, CHAT_BOARD.maxBody);
+  return { text: text, count: count };
 }
+
+function chatBoardClean_(body) { return chatBoardMask_(body).text; }
 
 function chatBoardAsk_(s, messages, open, key) {
   var str = { type: 'string' };

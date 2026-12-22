@@ -251,3 +251,31 @@ test('文中の [A] は残し、Chatwork の記号だけを外す。行が足り
   t.env.context.chatBoardRoom_({ getMaxRows: () => 1000, insertRowsAfter: (a, n) => added.push([a, n]) }, 1000);
   assert.deepEqual(added, [[1000, 203]]);
 });
+
+test('除外の記録：1 メッセージ 1 行で、結果・理由・伏せた数を残す。本文は残さない。やり直しても増えない', () => {
+  const t = setup();
+  t.chat.messages = [
+    msg(1, '2026-12-22T09:00:00', '進行さん', 'お見積もりは30万円です'),
+    msg(2, '2026-12-22T09:01:00', '進行さん', '連絡は taro@example.com か 090-1234-5678 へ https://example.com/x https://example.com/y'),
+    msg(3, '2026-12-22T09:02:00', '進行さん', 'よろしくお願いします'),
+    msg(4, '2026-12-22T09:03:00', '進行さん', '[qt]引用だけ[/qt]'),
+    msg(5, '2026-12-22T09:04:00', '進行さん', '[deleted]')
+  ];
+  t.ai.code = 500; // AI が失敗しても、確かめの記録は残る
+  t.run();
+  const rows = () => t.rows('除外の記録').map((r) => [r['結果'], r['外した理由'], r['メール'], r['番号'], r['URL'], r['引用']]);
+  const want = [
+    ['丸ごと外した', '言葉：円、万円、見積', '', '', '', ''],
+    ['一部を伏せて渡した', 'メール、番号、URL', 1, 1, 2, 0],
+    ['そのまま渡した', '', 0, 0, 0, 0],
+    ['渡す中身なし', '引用', 0, 0, 0, 1],
+    ['渡す中身なし', '消されたメッセージ', '', '', '', '']
+  ];
+  assert.deepEqual(rows(), want);
+  assert.equal(t.rows('除外の記録')[0]['元のメッセージ'], 'https://www.chatwork.com/#!rid111-1');
+  const saved = JSON.stringify(t.ss.getSheetByName('除外の記録').values());
+  for (const x of ['taro', '090', '30万円', 'よろしく', '引用だけ']) assert.ok(!saved.includes(x), x);
+  t.ai.code = 200;
+  t.run();
+  assert.equal(t.rows('除外の記録').length, 5);
+});
