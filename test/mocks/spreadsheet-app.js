@@ -115,6 +115,9 @@ function createSheet(name) {
       meta.columnWidths[column] = width;
       return sheet;
     },
+    hideColumns(column) {
+      meta.hiddenColumns = (meta.hiddenColumns || []).concat(column);
+    },
     getFrozenRows: () => meta.frozenRows,
     // --- テスト用 ---
     /** そのセルに今ついている表示形式（なければ null） */

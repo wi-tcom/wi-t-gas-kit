@@ -17,6 +17,7 @@ const { createCacheService } = require('../mocks/cache-service');
 const { createUtilities, createSession } = require('../mocks/utilities');
 const { createDriveApp } = require('../mocks/drive-app');
 const { createDriveApi } = require('../mocks/drive-api');
+const { createUrlFetchApp } = require('../mocks/url-fetch-app');
 
 const SRC_DIR = path.join(__dirname, '..', '..', 'src');
 
@@ -50,6 +51,8 @@ function createGasEnv(options) {
   const MailApp = createMailApp();
   const CacheService = createCacheService(clock);
   const Utilities = createUtilities();
+  Utilities.sleep = (ms) => clock.advance(ms); // 待つかわりに、偽の時計を進める
+  const UrlFetchApp = createUrlFetchApp();
   const Session = createSession(opts.timeZone);
   const DriveApp = createDriveApp();
   const Drive = createDriveApi(); // 詳細サービス Drive API v3
@@ -66,7 +69,8 @@ function createGasEnv(options) {
     Utilities,
     Session,
     DriveApp,
-    Drive
+    Drive,
+    UrlFetchApp
   };
   const context = vm.createContext(sandbox);
   const baseKeys = new Set(Object.keys(sandbox));
@@ -99,6 +103,8 @@ function createGasEnv(options) {
     CacheService,
     DriveApp,
     Drive,
+    Utilities,
+    UrlFetchApp,
     /** 次に動くトリガーを発火させる（時計もその時刻まで進む） */
     fireNext() {
       LockService.newExecution(); // トリガーで動くのは別の実行
