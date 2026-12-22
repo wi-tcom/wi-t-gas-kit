@@ -788,6 +788,8 @@ Run `tray_().ensure()` once first to create the sheets ("承認トレイ" and "�
 
 - **Nothing is registered twice.** "登録中" is written before registering. A row left there by an interrupted run is looked up with `find` next time: if found, only the mark is fixed; if not, it is registered.
 - A person can edit the title, details and fields before approving; the edited values are registered. `rewrites()` counts edited drafts per kind.
+- Pass `check` to validate a row before registering. If it returns a reason, the row is not registered: it stays 案 (draft) and the reason is written in the "直す所" (to fix) column. Rows with an empty title or an unreadable field are treated the same way. Once a person fixes the row, it is registered next time (`held` in the result; not counted as failures).
+- `suggest` (a list) on a field shows a dropdown. Unlike `choices`, other values are accepted.
 - With `parent` (a position in the same `drafts`, or a number), the parent is registered first and its ID is passed as the second argument of `register`. Children of a rejected parent are not registered.
 - One failing row does not stop the rest; an error is thrown at the end (`e.trayResult` has the result). **When the destination is down, it stops after 3 failures in a row.**
 - It stops before 4.5 minutes (`budgetMs`); the rest is registered next time.

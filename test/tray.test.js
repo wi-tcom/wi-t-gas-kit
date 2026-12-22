@@ -46,8 +46,8 @@ test('ensure：なければ作り、二度呼んでも同じ。人が列を並�
   const { env, ss, tray, sheet } = setup();
   const header = sheet.values()[0];
   assert.deepEqual(header, ['番号', '種類', '案の題名', '詳細', '期限', '優先度', '時間', '元の文', '元の場所', '親の番号',
-    '置いた日時', '判断', '状態', '登録先', '登録した日時', '登録先の ID', '最初の案']);
-  assert.deepEqual(sheet._meta.hiddenColumns, [16, 17]);
+    '置いた日時', '判断', '状態', '直す所', '登録先', '登録した日時', '登録先の ID', '最初の案']);
+  assert.deepEqual(sheet._meta.hiddenColumns, [17, 18]);
   assert.deepEqual(plain(tray.ensure()), { added: [] });
   assert.deepEqual(sheet.values()[0], header);
   assert.ok(ss.getSheetByName('過去の案'));
@@ -55,7 +55,7 @@ test('ensure：なければ作り、二度呼んでも同じ。人が列を並�
   const wider = env.WitGas.tray.open({ kinds: KINDS, fields: FIELDS.concat({ key: '担当' }) });
   assert.throws(() => wider.counts(), { name: 'TrayLayoutError' });
   assert.deepEqual(plain(wider.ensure()), { added: ['承認トレイ：担当', '過去の案：担当'] });
-  assert.equal(sheet.values()[0][17], '担当');
+  assert.equal(sheet.values()[0][18], '担当');
 });
 
 test('add：番号を振って「案」で置き、プルダウンを付ける。同じ元からは二度置かない', () => {
@@ -102,7 +102,7 @@ test('apply：「承認」だけを登録し、「却下」は閉じ、「修正
   set('T-000002', '判断', '修正');
   set('T-000003', '判断', '却下');
   const r = tray.apply(dest);
-  assert.deepEqual(plain(r), { registered: 1, rejected: 1, waiting: 0, blocked: 0, stopped: false, failed: [] });
+  assert.deepEqual(plain(r), { registered: 1, rejected: 1, waiting: 0, blocked: 0, stopped: false, failed: [], byKind: { タスク: 1 }, held: [] });
   assert.deepEqual(['1', '2', '3', '4'].map((n) => get('T-00000' + n, '状態')), ['登録済み', '案', '却下', '案']);
   assert.equal(get('T-000001', '登録先'), 'https://example.com/T-000001');
   assert.equal(get('T-000001', '登録した日時').getTime(), env.clock.now());
@@ -184,7 +184,8 @@ test('1 行の失敗では止めず、残りを登録してからエラーにす
   } catch (e) { error = e; }
   assert.equal(error.name, 'NotionError:400');
   assert.ok(!/秘密/.test(error.message));
-  assert.deepEqual(plain(error.trayResult.failed), [{ number: 'T-000001', errorType: 'NotionError:400' }, { number: 'T-000002', errorType: 'TrayValueError' }]);
+  assert.deepEqual(plain(error.trayResult.failed), [{ number: 'T-000001', errorType: 'NotionError:400' }]);
+  assert.deepEqual(plain(error.trayResult.held), [{ number: 'T-000002', reason: '「期限」の値が読めません。', isNew: true }]);
   assert.equal(error.trayResult.registered, 1);
   assert.equal(get('T-000002', '状態'), '案', '読めない値の行は「登録中」にしない');
 });
@@ -272,6 +273,70 @@ test('oldestDraftAt：まだ「案」の行のうち、一番古い日時を返�
   assert.throws(() => tray.oldestDraftAt(), { name: 'TrayLayoutError' });
   assert.deepEqual(plain(tray.ensure()), { added: ['承認トレイ：置いた日時'] });
   assert.equal(tray.oldestDraftAt(), null, '日時が空の行は数えない');
+});
+
+test('直す所：人が直せば済む行は失敗にせず、理由を書いて「案」のまま待つ。直したら登録し、理由を消す', () => {
+  const { tray, get, set, dest } = setup();
+  tray.add({ source: 's', drafts: [task('A'), task('B'), task('C', { parent: 0 })] });
+  ['1', '2', '3'].forEach((n) => set('T-00000' + n, '判断', '承認'));
+  set('T-000002', '案の題名', '');
+  const seen = [];
+  const check = (row, parent) => { seen.push([row.number, parent && parent.id]); return row.fields.優先度 ? null : '「優先度」が空です。'; };
+  const first = tray.apply({ ...dest, check });
+  assert.deepEqual(plain(first.held), [
+    { number: 'T-000001', reason: '「優先度」が空です。', isNew: true }, { number: 'T-000002', reason: '「案の題名」が空です。', isNew: true }]);
+  assert.deepEqual([first.registered, first.waiting, first.failed.length, dest.calls.length], [0, 1, 0, 0]);
+  assert.deepEqual([get('T-000001', '状態'), get('T-000001', '直す所'), get('T-000003', '直す所')], ['案', '「優先度」が空です。', '']);
+  assert.deepEqual(plain(tray.apply({ ...dest, check }).held.map((h) => h.isNew)), [false, false], '同じ理由は、新しいものとして返さない');
+
+  ['1', '2', '3'].forEach((n) => set('T-00000' + n, '優先度', '高'));
+  set('T-000002', '判断', '却下');
+  const last = tray.apply({ ...dest, check });
+  assert.deepEqual([last.registered, last.rejected, plain(last.held), plain(last.byKind)], [2, 1, [], { タスク: 2 }]);
+  assert.deepEqual(['1', '2', '3'].map((n) => get('T-00000' + n, '直す所')), ['', '', '']);
+  assert.deepEqual(seen.at(-1), ['T-000003', 'id-T-000001'], '親も渡す');
+});
+
+test('直す所：「登録中」で止まった行は、先に登録先を探す。なければ「案」に戻して理由を書く', () => {
+  const { tray, get, set, dest } = setup();
+  tray.add({ source: 's', drafts: [task('A'), task('B')] });
+  ['1', '2'].forEach((n) => { set('T-00000' + n, '判断', '承認'); set('T-00000' + n, '状態', '登録中'); });
+  dest.store.set('T-000001', { id: 'x', url: 'https://example.com/x' });
+  const r = tray.apply({ ...dest, check: () => 'だめです。' });
+  assert.deepEqual([r.registered, r.held.length], [1, 1]);
+  assert.deepEqual([get('T-000001', '状態'), get('T-000002', '状態'), get('T-000002', '直す所')], ['登録済み', '案', 'だめです。']);
+});
+
+test('check が投げたエラーは、その行の失敗にする。行は「案」のまま', () => {
+  const { tray, get, set, dest } = setup();
+  tray.add({ source: 's', drafts: [task('A')] });
+  set('T-000001', '判断', '承認');
+  assert.throws(() => tray.apply({ ...dest, check() { throw new RangeError('x'); } }), { name: 'RangeError' });
+  assert.equal(get('T-000001', '状態'), '案');
+  assert.throws(() => tray.apply({ ...dest, check: 'x' }), { name: 'TypeError' });
+});
+
+test('suggest：候補をプルダウンに出すが、ほかの値も使える', () => {
+  const { sheet, tray, col, set, dest } = setup({ fields: [{ key: '工程', suggest: ['準備', '作成'] }, { key: '担当', suggest: [] }] });
+  tray.add({ source: 's', drafts: [task('A', { fields: { 工程: '仕上げ' } })] });
+  const v = sheet._meta.validations.filter((x) => x.col === col('工程'));
+  assert.equal(v.length, 1);
+  assert.deepEqual([plain(v[0].rule.list), v[0].rule.allowInvalid], [['準備', '作成'], true]);
+  assert.equal(sheet._meta.validations.length, 2, '候補が空の欄には付けない');
+  set('T-000001', '判断', '承認');
+  tray.apply(dest);
+  assert.equal(dest.calls[0].row.fields.工程, '仕上げ');
+});
+
+test('rewrites：案を置いた後に欄を足しても、直していない案は数えない', () => {
+  const { env, tray, set, dest } = setup();
+  tray.add({ source: 's', drafts: [task('A'), task('B')] });
+  const wider = env.WitGas.tray.open({ kinds: KINDS, fields: [{ key: '担当' }].concat(FIELDS) });
+  wider.ensure();
+  set('T-000002', '担当', '山田');
+  ['1', '2'].forEach((n) => set('T-00000' + n, '判断', '承認'));
+  wider.apply(dest);
+  assert.deepEqual(plain(wider.rewrites()), { タスク: { registered: 2, rewritten: 1 } });
 });
 
 test('rewrites：人が書き直して登録した案だけを数える', () => {

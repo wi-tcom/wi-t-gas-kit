@@ -29,7 +29,7 @@ WitGas.tray = (function () {
 
   var COL = {
     number: '番号', kind: '種類', title: '案の題名', detail: '詳細',
-    quote: '元の文', source: '元の場所', parent: '親の番号', placedAt: '置いた日時', decision: '判断', state: '状態',
+    quote: '元の文', source: '元の場所', parent: '親の番号', placedAt: '置いた日時', decision: '判断', state: '状態', problem: '直す所',
     url: '登録先', registeredAt: '登録した日時', id: '登録先の ID', first: '最初の案'
   };
   var HIDDEN = [COL.id, COL.first];
@@ -38,6 +38,7 @@ WitGas.tray = (function () {
   WIDTHS[COL.title] = 260;
   WIDTHS[COL.detail] = 320;
   WIDTHS[COL.quote] = 260;
+  WIDTHS[COL.problem] = 260;
   WIDTHS[COL.placedAt] = 130;
   WIDTHS[COL.registeredAt] = 130;
 
@@ -47,8 +48,9 @@ WitGas.tray = (function () {
    * @param {string} [opts.sheetName='承認トレイ']
    * @param {string} [opts.archiveName='過去の案']
    * @param {string[]} opts.kinds 案の種類（例：['要望', 'タスク', '課題']）
-   * @param {Array<{key: string, type?: string, choices?: string[]}>} [opts.fields]
-   *     案ごとの欄。type は 'text'（既定）・'number'・'date'。choices は選べる値
+   * @param {Array<{key: string, type?: string, choices?: string[], suggest?: string[]}>} [opts.fields]
+   *     案ごとの欄。type は 'text'（既定）・'number'・'date'。choices は選べる値。suggest はプルダウンに出すだけの候補
+   *     （ほかの値も書ける。後で候補が変わっても、置いた案は読めなくならない）
    * @param {Object} [opts.properties] 番号の控えを置く場所（省略時はスクリプトのプロパティ）
    */
   function open(opts) {
@@ -109,7 +111,7 @@ WitGas.tray = (function () {
       var row = {
         number: text(COL.number), kind: text(COL.kind), title: text(COL.title), detail: text(COL.detail),
         fields: {}, quote: text(COL.quote), source: text(COL.source), parent: text(COL.parent),
-        decision: text(COL.decision), state: text(COL.state), url: text(COL.url), id: text(COL.id),
+        decision: text(COL.decision), state: text(COL.state), problem: text(COL.problem), url: text(COL.url), id: text(COL.id),
         rowIndex: rowIndex, invalidField: null, first_: text(COL.first), values_: v
       };
       cfg.fields.forEach(function (f) {
@@ -197,18 +199,18 @@ WitGas.tray = (function () {
       var start = t.sheet.getLastRow() + 1;
       t.sheet.getRange(start, 1, rows.length, t.width).setValues(rows);
       t.sheet.getRange(start, t.at[COL.placedAt] + 1, rows.length, 1).setNumberFormat(DATE_TIME_FORMAT);
-      choices_(t, start, rows.length, COL.decision, [DECISION.approve, DECISION.revise, DECISION.reject]);
+      choices_(t, start, rows.length, COL.decision, [DECISION.approve, DECISION.revise, DECISION.reject], false);
       cfg.fields.forEach(function (f) {
-        if (f.choices) choices_(t, start, rows.length, f.key, f.choices);
+        if (f.choices || f.suggest) choices_(t, start, rows.length, f.key, f.choices || f.suggest, !f.choices);
         if (f.type === 'date') t.sheet.getRange(start, t.at[f.key] + 1, rows.length, 1).setNumberFormat('yyyy-mm-dd');
       });
       SpreadsheetApp.flush();
       return { numbers: numbers, already: false };
     }
 
-    function choices_(t, start, count, column, list) {
+    function choices_(t, start, count, column, list, allowOthers) {
       t.sheet.getRange(start, t.at[column] + 1, count, 1).setDataValidation(
-        SpreadsheetApp.newDataValidation().requireValueInList(list, true).setAllowInvalid(false).build());
+        SpreadsheetApp.newDataValidation().requireValueInList(list, true).setAllowInvalid(allowOthers).build());
     }
 
     function toValues_(t, byName) {
@@ -270,26 +272,35 @@ WitGas.tray = (function () {
      *
      * 1 行の失敗では止めず、残りを進めてから、最後にエラーを投げる（e.trayResult に結果が入る）。
      * 失敗した行は「登録中」のまま残り、次の回にやり直す。やめるときは、人が判断を「修正」か「却下」に変える。
+     * 人が直せば済む行（題名が空、欄の値が読めない、check が理由を返した）は失敗にせず、「案」のまま「直す所」に理由を書く。
+     * 直されれば、次の回に登録する。
      *
      * @param {Object} a
      * @param {function(Object, ?Object): {url: string, id?: string}} a.register 1 行を登録する。
      *     引数は案 {number, kind, title, detail, fields, quote, source} と、親 {number, id, url}（なければ null）
      * @param {function(Object): ?{url: string, id?: string}} a.find 番号で登録先を探す。なければ null
+     * @param {function(Object, ?Object): ?string} [a.check] 登録する前に確かめる。引数は register と同じ。
+     *     登録できないなら、人に見せる理由の文を返す。よければ null
      * @param {number} [a.budgetMs=270000] 使う時間の上限。越える前に区切り、残りは次の回
      * @param {number} [a.maxFailures=3] 続けてこの数だけ失敗したら、残りは次の回にする（相手が止まっているとみなす。
      *     その行だけの失敗は数えない）
      * @return {{registered: number, rejected: number, waiting: number, blocked: number, stopped: boolean,
-     *     failed: Array<{number: string, errorType: string}>}}
-     *     waiting は親の登録待ち、blocked は親が却下された（または見つからない）行
+     *     failed: Array<{number: string, errorType: string}>, byKind: Object<string, number>,
+     *     held: Array<{number: string, reason: string, isNew: boolean}>}}
+     *     waiting は親の登録待ち、blocked は親が却下された（または見つからない）行。byKind は登録した数を種類ごとに。
+     *     held は「直す所」のある行（isNew は、前の回と理由が違うもの）
      */
     function apply(a) {
       if (!a || typeof a.register !== 'function' || typeof a.find !== 'function') {
         throw new TypeError('WitGas.tray.apply: a.register and a.find must be functions');
       }
+      if (a.check !== undefined && typeof a.check !== 'function') {
+        throw new TypeError('WitGas.tray.apply: a.check must be a function');
+      }
       var startedAt = Date.now();
       var budgetMs = a.budgetMs === undefined ? DEFAULT_BUDGET_MS : a.budgetMs;
       var maxFailures = a.maxFailures === undefined ? DEFAULT_MAX_FAILURES : a.maxFailures;
-      var result = { registered: 0, rejected: 0, waiting: 0, blocked: 0, stopped: false, failed: [] };
+      var result = { registered: 0, rejected: 0, waiting: 0, blocked: 0, stopped: false, failed: [], byKind: {}, held: [] };
       var t = table_(cfg.sheetName);
       var firstError = null;
       var streak = 0;
@@ -319,13 +330,23 @@ WitGas.tray = (function () {
         write_(t, row.number, row.rowIndex, values);
         all[row.number] = { number: row.number, state: STATE.registered, id: dest.id || '', url: dest.url, parent: row.parent };
         result.registered++;
+        result.byKind[row.kind] = (result.byKind[row.kind] || 0) + 1;
       }
 
-      function setState(row, state) {
+      function setState(row, state, problem) {
         var values = {};
-        values[COL.state] = state;
+        if (row.problem !== (problem || '')) values[COL.problem] = asText_(problem);
+        if (row.state !== state) values[COL.state] = state;
+        if (Object.keys(values).length === 0) return;
         row.rowIndex = write_(t, row.number, row.rowIndex, values);
         all[row.number].state = state;
+      }
+
+      /** 人が直せば済む所。なければ null */
+      function problemOf(row, parent) {
+        if (row.title === '') return '「' + COL.title + '」が空です。';
+        if (row.invalidField) return '「' + row.invalidField + '」の値が読めません。';
+        return (a.check && a.check(public_(row), parent)) || null;
       }
 
       /** 1 行を進める。読んでから人が変えたかもしれないので、書く前に読み直す。 */
@@ -339,11 +360,12 @@ WitGas.tray = (function () {
         } else if (row.state !== STATE.draft || row.decision !== DECISION.approve) {
           return;
         }
-        if (row.title === '') throw error_('TrayValueError', 'the title is empty: ' + row.number);
-        if (row.invalidField) {
-          throw error_('TrayValueError', 'the value of "' + row.invalidField + '" cannot be read: ' + row.number);
+        var problem = problemOf(row, parent);
+        if (problem !== null) {
+          result.held.push({ number: row.number, reason: problem, isNew: row.problem !== text_(problem) });
+          return setState(row, STATE.draft, problem);
         }
-        if (row.state === STATE.draft) setState(row, STATE.registering);
+        setState(row, STATE.registering);
         finish(row, a.register(public_(row), parent));
       }
 
@@ -438,7 +460,7 @@ WitGas.tray = (function () {
         if (r.state !== STATE.registered) return;
         if (!has_(out, r.kind)) out[r.kind] = { registered: 0, rewritten: 0 };
         out[r.kind].registered++;
-        if (r.first_ !== snapshot_(r.title, r.detail, r.fields)) out[r.kind].rewritten++;
+        if (isRewritten_(r)) out[r.kind].rewritten++;
       });
       return out;
     }
@@ -523,7 +545,7 @@ WitGas.tray = (function () {
 
   /** その行の中身のせいの失敗か。ほかの行は進められるので、止める数に入れない。 */
   function isRowError_(e) {
-    return !!e && (e.name === 'TrayValueError' || [400, 404, 409, 413, 422].indexOf(e.status) >= 0);
+    return !!e && [400, 404, 409, 413, 422].indexOf(e.status) >= 0;
   }
 
   function isSettled_(r) {
@@ -532,6 +554,19 @@ WitGas.tray = (function () {
 
   function snapshot_(title, detail, fields) {
     return JSON.stringify([text_(title), text_(detail), fields]);
+  }
+
+  /** 最初の案と違うか。案を置いた後に足した欄は、最初は空だったとみなす。 */
+  function isRewritten_(r) {
+    var first;
+    try {
+      first = JSON.parse(r.first_);
+    } catch (e) {
+      return true; // 控えが読めない
+    }
+    return first[0] !== r.title || first[1] !== r.detail || Object.keys(r.fields).some(function (k) {
+      return (has_(first[2], k) ? first[2][k] : null) !== r.fields[k];
+    });
   }
 
   /** 欄の値を読む。日付は 'yyyy-MM-dd' の文字、数は数、空は null にそろえる。 */
@@ -584,7 +619,7 @@ WitGas.tray = (function () {
       seen[f.key] = true;
       var type = f.type || 'text';
       if (FIELD_TYPES.indexOf(type) < 0) throw new TypeError(where + 'the field "' + f.key + '" has an unknown type');
-      return { key: f.key, type: type, choices: f.choices || null };
+      return { key: f.key, type: type, choices: f.choices || null, suggest: f.suggest && f.suggest.length ? f.suggest : null };
     });
     var sheetName = opts.sheetName || DEFAULT_SHEET_NAME;
     var archiveName = opts.archiveName || DEFAULT_ARCHIVE_NAME;
@@ -599,7 +634,7 @@ WitGas.tray = (function () {
       fields: fields,
       columns: [COL.number, COL.kind, COL.title, COL.detail]
         .concat(fields.map(function (f) { return f.key; }))
-        .concat([COL.quote, COL.source, COL.parent, COL.placedAt, COL.decision, COL.state, COL.url, COL.registeredAt, COL.id, COL.first]),
+        .concat([COL.quote, COL.source, COL.parent, COL.placedAt, COL.decision, COL.state, COL.problem, COL.url, COL.registeredAt, COL.id, COL.first]),
       properties: opts.properties || PropertiesService.getScriptProperties()
     };
   }
