@@ -34,14 +34,14 @@ var CHAT_BOARD = {
   maxBody: 4000,
   placeholder: 'ops@example.com',
   sheets: { todo: 'ToDo', plan: 'AIの案', now: '状況', trend: '推移', check: '除外の記録', log: '実行記録' },
-  todo: ['番号', '案件', '何の件', '依頼者', '依頼日', '依頼内容', '今の段階', '次に動く人', 'やる事', '開始日', '完了予定日(期限)', '完了日', '番が回った日', '状態', '元のメッセージ', '案の番号', '予定', '予定の控え'],
-  plan: ['案の番号', '読んだ日時', '種類', 'ToDoの番号', '案件', '何の件', '依頼者', '依頼日', '依頼内容', '今の段階', '次に動く人', 'やる事', '開始日', '完了予定日(期限)', '確かさ', '元のメッセージ', '判断', '状態', 'メッセージの日', '読み取り'],
-  now: ['番号', '案件', '何の件', '依頼者', '依頼日', '依頼内容', '今の段階', '次に動く人', 'やる事', '開始日', '完了予定日(期限)', '目印', '止まった日数', '並び順', '更新日時'],
-  trend: ['日付', '進行中', '期限切れ', '今日・明日まで', '声かけ', '空欄あり', '完了（累計）'],
+  todo: ['番号', '案件', '何の件', '依頼者', '依頼日', '依頼内容', '今の段階', '次に動く人', 'やる事', '開始日', '完了予定日(期限)', '完了日', 'ステータス', '番が回った日', '元のメッセージ', '案の番号', '予定', '予定の控え'],
+  plan: ['案の番号', '読んだ日時', '種類', 'ToDoの番号', '案件', '何の件', '依頼者', '依頼日', '依頼内容', '今の段階', '次に動く人', 'やる事', '開始日', '完了予定日(期限)', 'ステータス', '確かさ', '元のメッセージ', '判断', '状態', 'メッセージの日', '読み取り'],
+  now: ['番号', '案件', '何の件', '依頼者', '依頼日', '依頼内容', '今の段階', '次に動く人', 'やる事', '開始日', '完了予定日(期限)', 'ステータス', '目印', '止まった日数', '並び順', '更新日時'],
+  trend: ['日付', '未完了', '期限切れ', '今日・明日まで', '声かけ', '空欄あり', '完了（累計）'],
   check: ['読んだ日時', 'メッセージの日', '元のメッセージ', '結果', '外した理由', 'メール', '番号', 'URL', '引用', '添付', '件数', '読み取り'],
   checkResults: { blocked: '丸ごと外した', masked: '一部を伏せて渡した', passed: 'そのまま渡した', empty: '渡す中身なし' },
   maxCheckRows: 5000,
-  states: { open: '進行中', hold: '休止', done: '完了' },
+  states: { todo: '未着手', open: '進行中', wait: '確認待ち', hold: '休止', done: '完了' },
   judgments: ['反映', '見送り'],
   marks: ['期限切れ', '今日まで', '明日まで', '声かけ', '人を入れる', '期限を入れる', '予定どおり']
 };
@@ -77,10 +77,10 @@ var CHAT_BOARD_STEPS = [{
   run: function () { chatBoardTable_(SpreadsheetApp.getActiveSpreadsheet(), 'check'); }
 }, {
   version: 3,
-  name: '「期限」を「完了予定日(期限)」に変え、依頼者・依頼日・依頼内容・開始日・完了日の列を足す',
+  name: '「期限」を「完了予定日(期限)」に変え、「状態」を「ステータス」に変え、依頼者・依頼日・依頼内容・開始日・完了日の列を足す',
   run: function () {
     var ss = SpreadsheetApp.getActiveSpreadsheet();
-    ['todo', 'plan', 'now'].forEach(function (k) { chatBoardAddColumns_(ss, k); });
+    ['todo', 'plan', 'now', 'trend'].forEach(function (k) { chatBoardAddColumns_(ss, k); });
   }
 }];
 
@@ -198,7 +198,7 @@ function chatBoardApply_(ss, c) {
           '番号': chatBoardNext_(todo.rows, '番号', 'T-'), '案件': p['案件'], '何の件': p['何の件'],
           '依頼者': p['依頼者'], '依頼日': p['依頼日'], '依頼内容': p['依頼内容'], '今の段階': p['今の段階'],
           '次に動く人': p['次に動く人'], 'やる事': p['やる事'], '開始日': p['開始日'], '完了予定日(期限)': p['完了予定日(期限)'], '番が回った日': p['メッセージの日'],
-          '状態': CHAT_BOARD.states.open, '元のメッセージ': p['元のメッセージ'], '案の番号': p['案の番号']
+          'ステータス': p['ステータス'] || CHAT_BOARD.states.todo, '元のメッセージ': p['元のメッセージ'], '案の番号': p['案の番号']
         });
       }
     } else if (at < 0) {
@@ -207,10 +207,10 @@ function chatBoardApply_(ss, c) {
     } else {
       var next = { '元のメッセージ': p['元のメッセージ'] };
       if (p['種類'] === '完了') {
-        next['状態'] = CHAT_BOARD.states.done;
+        next['ステータス'] = CHAT_BOARD.states.done;
         next['完了日'] = p['メッセージの日'];
       } else {
-        ['今の段階', '次に動く人', 'やる事', '開始日', '完了予定日(期限)'].forEach(function (k) { if (p[k] !== '') next[k] = p[k]; });
+        ['今の段階', '次に動く人', 'やる事', '開始日', '完了予定日(期限)', 'ステータス'].forEach(function (k) { if (p[k] !== '') next[k] = p[k]; });
         if (next['次に動く人'] && next['次に動く人'] !== todo.rows[at]['次に動く人']) next['番が回った日'] = p['メッセージの日'];
       }
       chatBoardSet_(todo, at, next);
@@ -218,11 +218,11 @@ function chatBoardApply_(ss, c) {
     chatBoardSet_(plan, i, { '状態': '反映済み' });
     c.applied++;
   });
-  // 手で「完了」にしたものは、その日を完了日にする。「進行中」に戻したら完了日を消す
+  // 手で「完了」にしたものは、その日を完了日にする。完了から戻したら完了日を消す
   todo.rows.forEach(function (row, i) {
-    var done = row['状態'] === CHAT_BOARD.states.done;
+    var done = row['ステータス'] === CHAT_BOARD.states.done;
     if (done && row['完了日'] === '') chatBoardSet_(todo, i, { '完了日': chatBoardDate_(chatBoardDay_(new Date())) });
-    if (row['状態'] === CHAT_BOARD.states.open && row['完了日'] !== '') chatBoardSet_(todo, i, { '完了日': '' });
+    if (!done && row['ステータス'] !== '' && row['完了日'] !== '') chatBoardSet_(todo, i, { '完了日': '' });
   });
   SpreadsheetApp.flush();
 }
@@ -275,7 +275,7 @@ function chatBoardRead_(ss, s, c, sample) {
   // 案を書いたあと、読んだ印を付ける前に止まっていたら、AI には渡し直さない
   if (safe.length > 0 && chatBoardFind_(plan.rows, '読み取り', batch) < 0) {
     var todo = chatBoardTable_(ss, 'todo');
-    var open = todo.rows.filter(function (t) { return t['状態'] !== CHAT_BOARD.states.done; });
+    var open = todo.rows.filter(function (t) { return t['ステータス'] !== CHAT_BOARD.states.done; });
     var items = chatBoardAsk_(s, safe, open, chatBoardKey_('ai'));
     var rows = [];
     items.forEach(function (it) {
@@ -351,7 +351,7 @@ function chatBoardClean_(body) { return chatBoardMask_(body).text; }
 
 function chatBoardAsk_(s, messages, open, key) {
   var str = { type: 'string' };
-  var fields = { kind: { type: 'string', enum: ['追加', '更新', '完了'] }, todo_id: str, project: str, subject: str, requester: str, request: str, stage: str, person: str, task: str, start: str, due: str, confidence: { type: 'string', enum: ['高', '中', '低'] }, message_id: str };
+  var fields = { kind: { type: 'string', enum: ['追加', '更新', '完了'] }, todo_id: str, project: str, subject: str, requester: str, request: str, stage: str, person: str, task: str, start: str, due: str, status: { type: 'string', enum: ['未着手', '進行中', '確認待ち', '休止', ''] }, confidence: { type: 'string', enum: ['高', '中', '低'] }, message_id: str };
   var schema = {
     type: 'object', additionalProperties: false, required: ['items'],
     properties: { items: { type: 'array', items: { type: 'object', additionalProperties: false, required: Object.keys(fields), properties: fields } } }
@@ -366,6 +366,7 @@ function chatBoardAsk_(s, messages, open, key) {
     '- 1 つの件は 1 つの案にまとめる。同じ件に続きの返事があれば、最後の状態で書く。',
     '- 日付（due・start）は YYYY-MM-DD。「明日」などは、そのメッセージの日付から数える。書かれていなければ空にする。推測で入れない。',
     '- due は、終わらせる予定の日（締切）。頼んだ人の締切のあとに、動く人が別の日を約束していたら、最後に決まった日にする。start は、始めると書かれた日。',
+    '- status は、その件の今の様子。始めていれば「進行中」、相手の返事や確認を待っていれば「確認待ち」、止めると決めたら「休止」、まだ始めていなければ「未着手」。「更新」で変わりが読み取れないときは空にする。',
     '- requester は、その件を頼んだ人の名前。自分から言い出した事や、はっきりしないときは空にする。',
     '- request は、頼まれた内容を 80 文字までにまとめた文。元の文をそのまま写さない。task は、次に動く人が今する事。',
     '- 次に動く人（person）は、その件で次に手を動かす人。はっきりしなければ空にする。',
@@ -378,7 +379,7 @@ function chatBoardAsk_(s, messages, open, key) {
   var data = {
     projects: chatBoardSplit_(s['案件の名前']), stages: chatBoardSplit_(s['今の段階の名前']), people: chatBoardSplit_(s['人の名前']),
     open_todos: open.map(function (t) {
-      return { todo_id: t['番号'], project: t['案件'], subject: t['何の件'], stage: t['今の段階'], person: t['次に動く人'], task: t['やる事'], requester: t['依頼者'], start: chatBoardDayOf_(t['開始日']), due: chatBoardDayOf_(t['完了予定日(期限)']) };
+      return { todo_id: t['番号'], project: t['案件'], subject: t['何の件'], stage: t['今の段階'], person: t['次に動く人'], task: t['やる事'], status: t['ステータス'], requester: t['依頼者'], start: chatBoardDayOf_(t['開始日']), due: chatBoardDayOf_(t['完了予定日(期限)']) };
     }),
     messages: messages.map(function (m) { return { message_id: m.id, date: m.day, weekday: chatBoardWeekday_(m.day), from: m.name, text: m.text }; })
   };
@@ -420,6 +421,7 @@ function chatBoardCheckItem_(it, messages, open, s) {
     '依頼日': isNew ? chatBoardDate_(msg.day) : target['依頼日'],
     '依頼内容': isNew ? text(it.request, 100) : target['依頼内容'],
     '開始日': date(it.start), '完了予定日(期限)': date(it.due),
+    'ステータス': it.kind === '完了' ? CHAT_BOARD.states.done : ['未着手', '進行中', '確認待ち', '休止'].indexOf(it.status) >= 0 ? it.status : '',
     '確かさ': ['高', '中', '低'].indexOf(it.confidence) >= 0 ? it.confidence : '低',
     'メッセージの日': chatBoardDate_(msg.day), '判断': ''
   };
@@ -438,7 +440,7 @@ function chatBoardCalendar_(ss, s) {
   };
   todo.rows.forEach(function (t, i) {
     var day = chatBoardDayOf_(t['完了予定日(期限)']);
-    var want = t['状態'] === CHAT_BOARD.states.open && day !== '';
+    var want = chatBoardIsOpen_(t) && day !== '';
     var had = t['予定'] !== '';
     if (!want && !had) return;
     var ev = had ? calendar().getEventById(t['予定']) : null;
@@ -471,6 +473,11 @@ function chatBoardCalendar_(ss, s) {
 
 // ---- 4. 状況と推移（画面から読む表） ----
 
+/** 終わっても休んでもいない ToDo か */
+function chatBoardIsOpen_(t) {
+  return t['ステータス'] !== CHAT_BOARD.states.done && t['ステータス'] !== CHAT_BOARD.states.hold;
+}
+
 function chatBoardMark_(t, today, limit) {
   var day = chatBoardDayOf_(t['完了予定日(期限)']);
   var since = chatBoardDayOf_(t['番が回った日']);
@@ -490,12 +497,12 @@ function chatBoardNow_(ss, s) {
   var today = chatBoardDay_(new Date());
   var todo = chatBoardTable_(ss, 'todo');
   var count = {};
-  var rows = todo.rows.filter(function (t) { return t['状態'] === CHAT_BOARD.states.open; }).map(function (t) {
+  var rows = todo.rows.filter(function (t) { return chatBoardIsOpen_(t); }).map(function (t) {
     var m = chatBoardMark_(t, today, s['声かけまでの日数']);
     count[m.mark] = (count[m.mark] || 0) + 1;
     return {
       '番号': t['番号'], '案件': t['案件'], '何の件': t['何の件'], '依頼者': t['依頼者'], '依頼日': t['依頼日'], '依頼内容': t['依頼内容'],
-      '今の段階': t['今の段階'], '次に動く人': t['次に動く人'], 'やる事': t['やる事'], '開始日': t['開始日'], '完了予定日(期限)': t['完了予定日(期限)'], '目印': m.mark, '止まった日数': m.wait, '並び順': CHAT_BOARD.marks.indexOf(m.mark) + 1, '更新日時': new Date()
+      '今の段階': t['今の段階'], '次に動く人': t['次に動く人'], 'やる事': t['やる事'], '開始日': t['開始日'], '完了予定日(期限)': t['完了予定日(期限)'], 'ステータス': t['ステータス'], '目印': m.mark, '止まった日数': m.wait, '並び順': CHAT_BOARD.marks.indexOf(m.mark) + 1, '更新日時': new Date()
     };
   }).sort(function (a, b) { return a['並び順'] - b['並び順']; });
   var now = chatBoardTable_(ss, 'now');
@@ -512,9 +519,9 @@ function chatBoardNow_(ss, s) {
   var n = function (k) { return count[k] || 0; };
   var trend = chatBoardTable_(ss, 'trend');
   var line = {
-    '日付': chatBoardDate_(today), '進行中': rows.length, '期限切れ': n('期限切れ'), '今日・明日まで': n('今日まで') + n('明日まで'),
+    '日付': chatBoardDate_(today), '未完了': rows.length, '期限切れ': n('期限切れ'), '今日・明日まで': n('今日まで') + n('明日まで'),
     '声かけ': n('声かけ'), '空欄あり': n('人を入れる') + n('期限を入れる'),
-    '完了（累計）': todo.rows.filter(function (t) { return t['状態'] === CHAT_BOARD.states.done; }).length
+    '完了（累計）': todo.rows.filter(function (t) { return t['ステータス'] === CHAT_BOARD.states.done; }).length
   };
   var at = -1;
   trend.rows.forEach(function (r, i) { if (chatBoardDayOf_(r['日付']) === today) at = i; });
@@ -610,11 +617,9 @@ function chatBoardTable_(ss, kind) {
       if (/日時$/.test(h)) sheet.getRange(2, i + 1, tall, 1).setNumberFormat('yyyy-mm-dd hh:mm');
       if (/^(やる事|何の件|依頼内容|元のメッセージ)$/.test(h)) sheet.setColumnWidth(i + 1, 260);
     });
-    var list = kind === 'plan' ? ['判断', CHAT_BOARD.judgments] : kind === 'todo' ? ['状態', [CHAT_BOARD.states.open, CHAT_BOARD.states.hold, CHAT_BOARD.states.done]] : null;
-    if (list) {
-      sheet.getRange(2, header.indexOf(list[0]) + 1, tall, 1)
-        .setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(list[1], true).setAllowInvalid(false).build());
-    }
+    var list = kind === 'plan' ? ['判断', CHAT_BOARD.judgments] : null;
+    if (list) chatBoardChoices_(sheet, header.indexOf(list[0]) + 1, list[1]);
+    if (kind === 'todo') chatBoardChoices_(sheet, header.indexOf('ステータス') + 1, chatBoardStates_());
   }
   var names = sheet.getRange(1, 1, 1, Math.max(header.length, sheet.getLastColumn())).getValues()[0].map(function (h) { return String(h).trim(); });
   var missing = header.filter(function (h) { return names.indexOf(h) < 0; });
@@ -628,13 +633,18 @@ function chatBoardTable_(ss, kind) {
   return { sheet: sheet, header: names, rows: rows };
 }
 
-/** 前の版の表の「期限」を新しい名前に変え、足りない列を決まった場所へ差し込む（中身は消さない。何度動かしても同じ） */
+/** 前の版の表の見出しを新しい名前に変え、足りない列を決まった場所へ差し込む（中身は消さない。何度動かしても同じ） */
 function chatBoardAddColumns_(ss, kind) {
   var sheet = ss.getSheetByName(CHAT_BOARD.sheets[kind]);
   if (!sheet || sheet.getLastRow() === 0) { chatBoardTable_(ss, kind); return; }
   var first = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function (v) { return String(v).trim(); });
-  var old = first.indexOf('期限');
-  if (old >= 0 && first.indexOf('完了予定日(期限)') < 0) sheet.getRange(1, old + 1, 1, 1).setValues([['完了予定日(期限)']]);
+  var rename = [['期限', '完了予定日(期限)']];
+  if (kind === 'todo') rename.push(['状態', 'ステータス']);
+  if (kind === 'trend') rename.push(['進行中', '未完了']);
+  rename.forEach(function (x) {
+    var old = first.indexOf(x[0]);
+    if (old >= 0 && first.indexOf(x[1]) < 0) sheet.getRange(1, old + 1, 1, 1).setValues([[x[1]]]);
+  });
   CHAT_BOARD[kind].forEach(function (h, i) {
     var names = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function (v) { return String(v).trim(); });
     if (names.indexOf(h) >= 0) return;
@@ -643,6 +653,20 @@ function chatBoardAddColumns_(ss, kind) {
     sheet.getRange(1, after + 1, 1, 1).setValues([[h]]).setFontWeight('bold');
     sheet.getRange(2, after + 1, Math.max(1, sheet.getMaxRows() - 1), 1).setNumberFormat(CHAT_BOARD_DATE_RE.test(h) ? 'yyyy-mm-dd' : '@');
   });
+  if (kind === 'todo') {
+    var head = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+    chatBoardChoices_(sheet, head.indexOf('ステータス') + 1, chatBoardStates_());
+  }
+}
+
+/** 2 行目から下を、一覧から選ぶ形にする */
+function chatBoardChoices_(sheet, col, list) {
+  sheet.getRange(2, col, Math.max(1, sheet.getMaxRows() - 1), 1)
+    .setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(list, true).setAllowInvalid(false).build());
+}
+
+function chatBoardStates_() {
+  return Object.keys(CHAT_BOARD.states).map(function (k) { return CHAT_BOARD.states[k]; });
 }
 
 function chatBoardLine_(table, values) {

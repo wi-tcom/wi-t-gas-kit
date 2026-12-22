@@ -70,7 +70,7 @@ function setup() {
 }
 
 const msg = (id, time, name, body, update) => ({ message_id: String(id), account: { account_id: 1, name }, body, send_time: at(time), update_time: update || 0 });
-const item = (o) => ({ kind: '追加', todo_id: '', project: 'A', subject: '12本目', requester: '進行さん', request: '12本目の初稿を出してほしい', start: '', stage: '編集', person: '編集さん', task: '初稿を出す', due: '2026-12-23', confidence: '高', message_id: '1', ...o });
+const item = (o) => ({ kind: '追加', todo_id: '', project: 'A', subject: '12本目', requester: '進行さん', request: '12本目の初稿を出してほしい', start: '', stage: '編集', person: '編集さん', task: '初稿を出す', due: '2026-12-23', status: '進行中', confidence: '高', message_id: '1', ...o });
 const day = (d) => new Date(d.getTime() + 9 * 3600000).toISOString().slice(0, 10);
 
 test('読む → 案ができる → 「反映」を選ぶまで ToDo は変わらない → 反映', () => {
@@ -84,7 +84,7 @@ test('読む → 案ができる → 「反映」を選ぶまで ToDo は変わ�
   t.put('AIの案', 0, '判断', '反映');
   t.env.context.applyChatBoard();
   const todo = t.rows('ToDo')[0];
-  assert.deepEqual([todo['番号'], todo['次に動く人'], day(todo['完了予定日(期限)']), day(todo['番が回った日']), todo['状態']], ['T-0001', '編集さん', '2026-12-23', '2026-12-22', '進行中']);
+  assert.deepEqual([todo['番号'], todo['次に動く人'], day(todo['完了予定日(期限)']), day(todo['番が回った日']), todo['ステータス']], ['T-0001', '編集さん', '2026-12-23', '2026-12-22', '進行中']);
   assert.equal(t.rows('AIの案')[0]['状態'], '反映済み');
   assert.equal(t.rows('状況')[0]['目印'], '明日まで');
   t.env.context.applyChatBoard();
@@ -148,10 +148,10 @@ test('更新は書かれた所だけを直し、人が変わったら番が回�
   t.chat.messages.push(msg(3, '2026-12-23T10:00:00', '確認さん', 'c'));
   t.ai.items = [item({ kind: '完了', todo_id: 'T-0001', message_id: '3' })];
   t.run(); t.put('AIの案', 2, '判断', '反映'); t.env.context.applyChatBoard();
-  assert.equal(t.rows('ToDo')[0]['状態'], '完了');
+  assert.equal(t.rows('ToDo')[0]['ステータス'], '完了');
   assert.equal(t.rows('状況').length, 0);
   const trend = t.rows('推移');
-  assert.deepEqual(trend.map((r) => [day(r['日付']), r['進行中'], r['完了（累計）']]), [['2026-12-22', 0, 0], ['2026-12-23', 0, 1]]);
+  assert.deepEqual(trend.map((r) => [day(r['日付']), r['未完了'], r['完了（累計）']]), [['2026-12-22', 0, 0], ['2026-12-23', 0, 1]]);
 });
 
 test('AI が失敗したら、読んだ印を付けず、通知して、次の回にもう一度読む', () => {
@@ -203,7 +203,7 @@ test('カレンダー：入れる・表に合わせて直す・カレンダー�
   ev.date = new Date('2026-12-26T00:00:00+09:00'); t.run();
   assert.equal(day(t.rows('ToDo')[0]['完了予定日(期限)']), '2026-12-26');
   assert.equal(day(ev.date), '2026-12-26');
-  t.put('ToDo', 0, '状態', '完了'); t.run();
+  t.put('ToDo', 0, 'ステータス', '完了'); t.run();
   assert.equal(t.events.size, 0);
   assert.equal(t.rows('ToDo')[0]['予定'], '');
 });
@@ -304,9 +304,9 @@ test('依頼者・依頼日・依頼内容・開始日・完了日：反映・�
   t.env.clock.advance(24 * 3600000);
   t.env.context.applyChatBoard();
   assert.equal(day(t.rows('ToDo')[0]['完了日']), '2026-12-23'); // 反映した日ではなく、終わったと分かった日
-  t.put('ToDo', 0, '状態', '進行中'); t.env.context.applyChatBoard();
+  t.put('ToDo', 0, 'ステータス', '進行中'); t.env.context.applyChatBoard();
   assert.equal(t.rows('ToDo')[0]['完了日'], '');
-  t.put('ToDo', 0, '状態', '完了'); t.env.context.applyChatBoard();
+  t.put('ToDo', 0, 'ステータス', '完了'); t.env.context.applyChatBoard();
   assert.equal(day(t.rows('ToDo')[0]['完了日']), '2026-12-24'); // 手で完了にした日
 });
 
@@ -315,7 +315,7 @@ test('前の版の表に列を足しても、今ある中身は変わらない�
   const C = t.env.context.CHAT_BOARD;
   const added = ['依頼者', '依頼日', '依頼内容', '開始日', '完了日'];
   const now = Array.from(C.todo).filter((h) => !added.includes(h));
-  const old = now.map((h) => (h === '完了予定日(期限)' ? '期限' : h));
+  const old = now.map((h) => (h === '完了予定日(期限)' ? '期限' : h === 'ステータス' ? '状態' : h));
   const sh = t.ss.getSheetByName('ToDo');
   sh.clearContents();
   sh.appendRow(old);
@@ -328,4 +328,21 @@ test('前の版の表に列を足しても、今ある中身は変わらない�
   for (const h of added) assert.equal(row[h], '');
   t.env.context.chatBoardAddColumns_(t.ss, 'todo');
   assert.equal(sh.values()[0].length, C.todo.length);
+});
+
+test('ステータス：AI の案から入り、更新で空なら変えない。休止と完了は状況に出さない。確認待ちは出す', () => {
+  const t = setup();
+  t.chat.messages = [msg(1, '2026-12-22T09:00:00', '進行さん', 'a')];
+  t.ai.items = [item({ status: '' }), item({ status: '確認待ち', subject: 'x' }), item({ status: '変な値', subject: 'y' })];
+  t.run(); [0, 1, 2].forEach((i) => t.put('AIの案', i, '判断', '反映')); t.env.context.applyChatBoard();
+  assert.deepEqual(t.rows('ToDo').map((r) => r['ステータス']), ['未着手', '確認待ち', '未着手']);
+  assert.deepEqual(t.rows('状況').map((r) => r['ステータス']).sort(), ['未着手', '未着手', '確認待ち'].sort());
+  t.chat.messages.push(msg(2, '2026-12-22T10:00:00', '編集さん', 'b'));
+  t.ai.items = [item({ kind: '更新', todo_id: 'T-0002', status: '', message_id: '2' })];
+  t.run(); t.put('AIの案', 3, '判断', '反映'); t.env.context.applyChatBoard();
+  assert.equal(t.rows('ToDo')[1]['ステータス'], '確認待ち');
+  t.put('ToDo', 1, 'ステータス', '休止'); t.env.context.applyChatBoard();
+  assert.equal(t.rows('状況').length, 2);
+  const v = t.ss.getSheetByName('ToDo')._meta.validations.at(-1);
+  assert.deepEqual(Array.from(v.rule.list), ['未着手', '進行中', '確認待ち', '休止', '完了']);
 });
