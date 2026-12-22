@@ -665,6 +665,7 @@ notion.createOnce({                             // 同じ番号のページが�
 | `createPage(c)` / `createOnce(c)` | 作る／番号で探し、なければ作る |
 | `findByKey(c)` / `updatePage(id, properties)` | 番号で探す／項目を書き換える |
 | `checkProperties(dataSourceId, types)` | 要る項目が要る型でそろっているかを確かめる。足りなければ `NotionSchemaError`（`e.problems` に項目の名前） |
+| `optionNames(dataSourceId, name)` | セレクトなどの項目で選べる名前を、並び順に返す |
 | `setParagraph(blockId, parts)` | 段落のブロック 1 つの文を書き換える。`{text, url}` の `url` を付けたところはリンクになる |
 
 書く値は `WitGas.notion.prop`（`title`・`text`・`number`・`select`・`multiSelect`・`checkbox`・`url`・`date`・`relation`）で作り、読むときは `WitGas.notion.value(page, name)` を使います。空を渡すと、その項目を空にします。

@@ -4,13 +4,16 @@
  * SpreadsheetApp の偽物（実行記録に使う分だけ）。
  * シートの中身は 2 次元配列で持つ。値は書いたものをそのまま持つ（式の評価はしない）。
  *
+ * 列は本物と同じく初めは 26 列で、越えて触ると失敗する（insertColumnsAfter で増やす）。
+ * 行は getRange では止めない（getMaxRows と insertRowsAfter だけを本物に合わせる）。
+ *
  * テスト用の操作：
  *   addSpreadsheet(id, {active})  スプレッドシートを作る
  *   failNextAppend(err)           次の appendRow を失敗させる
  */
 function createSheet(name) {
   const rows = [];
-  const meta = { frozenRows: 0, formats: [], fontWeights: [], deleteCalls: [] };
+  const meta = { frozenRows: 0, frozenColumns: 0, maxColumns: 26, maxRows: 1000, formats: [], fontWeights: [], deleteCalls: [], backgrounds: [], protections: [] };
 
   const sheet = {
     _rows: rows,
@@ -23,7 +26,18 @@ function createSheet(name) {
       }
       return 0;
     },
-    getMaxRows: () => Math.max(1000, rows.length),
+    getMaxRows: () => Math.max(meta.maxRows, rows.length),
+    getMaxColumns: () => meta.maxColumns,
+    insertRowsAfter(after, howMany) {
+      if (after !== sheet.getMaxRows()) throw new Error('fake: insertRowsAfter is supported only at the end');
+      meta.maxRows = after + howMany;
+      return sheet;
+    },
+    insertColumnsAfter(after, howMany) {
+      if (after !== meta.maxColumns) throw new Error('fake: insertColumnsAfter is supported only at the end');
+      meta.maxColumns += howMany;
+      return sheet;
+    },
     getLastColumn() {
       let n = 0;
       for (const r of rows) {
@@ -51,7 +65,31 @@ function createSheet(name) {
       if (!(row >= 1 && col >= 1)) throw new Error('Range out of bounds');
       numRows = numRows || 1;
       numCols = numCols || 1;
+      if (col + numCols - 1 > meta.maxColumns) throw new Error('The coordinates of the range are outside the dimensions of the sheet.');
+      function eachCell(grid, put) {
+        if (grid.length !== numRows || grid.some((r) => r.length !== numCols)) {
+          throw new Error('The number of rows or columns in the data does not match the range');
+        }
+        grid.forEach((line, r) => line.forEach((v, c) => put(row + r, col + c, v)));
+        return range;
+      }
       const range = {
+        getSheet: () => sheet,
+        getRow: () => row,
+        getColumn: () => col,
+        getLastRow: () => row + numRows - 1,
+        getLastColumn: () => col + numCols - 1,
+        getValue: () => range.getValues()[0][0],
+        setValue: (v) => range.setValues([[v]]),
+        setBackgrounds: (grid) => eachCell(grid, (r, c, v) => {
+          (meta.backgrounds[r - 1] = meta.backgrounds[r - 1] || [])[c - 1] = v;
+        }),
+        setNumberFormats(grid) {
+          meta.formats = meta.formats.filter((f) => !(f.row >= row && f.col >= col &&
+            f.row + f.numRows <= row + numRows && f.col + f.numCols <= col + numCols)); // 覆う前の書式は残さない
+          return eachCell(grid, (r, c, fmt) => meta.formats.push({ row: r, col: c, numRows: 1, numCols: 1, fmt }));
+        },
+        setHorizontalAlignment: () => range,
         setValues(values) {
           if (values.length !== numRows || values.some((r) => r.length !== numCols)) {
             throw new Error('The number of rows or columns in the data does not match the range');
@@ -115,6 +153,19 @@ function createSheet(name) {
       meta.columnWidths[column] = width;
       return sheet;
     },
+    setColumnWidths(start, howMany, width) {
+      for (let c = start; c < start + howMany; c++) sheet.setColumnWidth(c, width);
+      return sheet;
+    },
+    setFrozenColumns(n) { meta.frozenColumns = n; },
+    protect() {
+      const p = { warningOnly: false, description: '', unprotected: [] };
+      p.setWarningOnly = (v) => { p.warningOnly = v; return p; };
+      p.setDescription = (v) => { p.description = v; return p; };
+      p.setUnprotectedRanges = (list) => { p.unprotected = list.slice(); return p; };
+      meta.protections.push(p);
+      return p;
+    },
     hideColumns(column) {
       meta.hiddenColumns = (meta.hiddenColumns || []).concat(column);
     },
@@ -124,6 +175,10 @@ function createSheet(name) {
     formatAt(r, c) {
       const hit = meta.formats.filter((f) => r >= f.row && r < f.row + f.numRows && c >= f.col && c < f.col + f.numCols);
       return hit.length ? hit[hit.length - 1].fmt : null;
+    },
+    /** そのセルに今ついている背景の色（なければ null） */
+    backgroundAt(r, c) {
+      return (meta.backgrounds[r - 1] || [])[c - 1] || null;
     },
     values() {
       return rows.map((r) => r.slice());

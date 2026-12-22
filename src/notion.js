@@ -278,6 +278,29 @@ WitGas.notion = (function () {
     }
 
     /**
+     * セレクトなどの項目で選べる名前を、並び順に返す（人が選択肢を足した・名前を変えたことに気づくため）。
+     * @param {string} dataSourceId
+     * @param {string} name 項目の名前（型が select・multi_select・status のもの）
+     * @return {string[]}
+     */
+    function optionNames(dataSourceId, name) {
+      checkId_(dataSourceId, 'optionNames');
+      if (typeof name !== 'string' || name === '') throw new TypeError('WitGas.notion.optionNames: name is required');
+      var res = call('get', '/data_sources/' + encodeURIComponent(dataSourceId), null);
+      if (!res || !res.properties || typeof res.properties !== 'object') {
+        throw error_('NotionResponseError', 'data source returned an unexpected shape');
+      }
+      var p = has_(res.properties, name) ? res.properties[name] : null;
+      var config = p && ['select', 'multi_select', 'status'].indexOf(p.type) >= 0 ? p[p.type] : null;
+      if (!config || !Array.isArray(config.options)) {
+        var e = error_('NotionSchemaError', name + ' is not a select, multi_select or status property (data source ' + dataSourceId + ')');
+        e.problems = [name + '（選択肢がない）'];
+        throw e;
+      }
+      return config.options.map(function (o) { return o.name; });
+    }
+
+    /**
      * 段落のブロック 1 つの文を書き換える（同じ中身で二度呼んでも結果は同じ）。
      * @param {string} blockId ブロックの ID（Notion の「ブロックへのリンクをコピー」の # の後ろ）
      * @param {Array<{text: string, url?: string}>} parts 文のかたまり。url を付けるとリンクになる
@@ -299,6 +322,7 @@ WitGas.notion = (function () {
 
     return {
       checkProperties: checkProperties,
+      optionNames: optionNames,
       setParagraph: setParagraph,
       query: query,
       queryPage: queryPage,

@@ -69,10 +69,16 @@ function createScriptApp(clock) {
         timeBased() {
           let afterMs = null;
           let everyMinutes = null;
+          let everyHours = null;
           const builder = {
             everyMinutes(n) {
               if ([1, 5, 10, 15, 30].indexOf(n) < 0) throw new Error('everyMinutes: 1, 5, 10, 15 or 30');
               everyMinutes = n;
+              return builder;
+            },
+            everyHours(n) {
+              if (!Number.isInteger(n) || n < 1) throw new Error('everyHours: n must be a positive integer');
+              everyHours = n;
               return builder;
             },
             after(ms) {
@@ -89,6 +95,11 @@ function createScriptApp(clock) {
               if (everyMinutes !== null) {
                 const t = makeTrigger(handler, Infinity);
                 t._everyMinutes = everyMinutes;
+                return addTrigger(t);
+              }
+              if (everyHours !== null) {
+                const t = makeTrigger(handler, Infinity);
+                t._everyHours = everyHours;
                 return addTrigger(t);
               }
               if (afterMs === null) throw new Error('time-based trigger needs a schedule');

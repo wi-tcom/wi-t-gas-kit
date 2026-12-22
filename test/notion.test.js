@@ -185,6 +185,21 @@ test('引数の確かめと、http.js がないとき', () => {
   assert.throws(() => createGasEnv({ files: ['notion.js'] }).WitGas.notion.client({ token: 'x' }), /copy http\.js/);
 });
 
+test('optionNames：選べる名前を並び順に返す。選択肢のない項目・ない項目は NotionSchemaError', () => {
+  const { calls, notion } = setup(() => ({ body: { properties: {
+    工程: { type: 'select', select: { options: [{ name: '準備' }, { name: '作成' }] } },
+    状態: { type: 'status', status: { options: [{ name: '未着手' }] } },
+    期限: { type: 'date', date: {} }
+  } } }));
+  assert.deepEqual(plain(notion.optionNames(DS, '工程')), ['準備', '作成']);
+  assert.deepEqual(plain(notion.optionNames(DS, '状態')), ['未着手']);
+  assert.equal(calls[0].method, 'get');
+  for (const name of ['期限', 'ない', 'toString']) {
+    assert.throws(() => notion.optionNames(DS, name), (e) => e.name === 'NotionSchemaError' && e.problems[0] === name + '（選択肢がない）');
+  }
+  assert.throws(() => notion.optionNames(DS, ''), { name: 'TypeError' });
+});
+
 test('checkProperties：そろっていれば true。足りない・型が違うときは、項目の名前を並べて止まる', () => {
   const { calls, notion } = setup(() => ({ body: { properties: { 期限: { type: 'date' }, 状態: { type: 'status' } } } }));
   assert.equal(notion.checkProperties(DS, { 期限: 'date' }), true);
