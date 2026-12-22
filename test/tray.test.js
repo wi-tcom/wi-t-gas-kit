@@ -46,8 +46,8 @@ test('ensure：なければ作り、二度呼んでも同じ。人が列を並�
   const { env, ss, tray, sheet } = setup();
   const header = sheet.values()[0];
   assert.deepEqual(header, ['番号', '種類', '案の題名', '詳細', '期限', '優先度', '時間', '元の文', '元の場所', '親の番号',
-    '判断', '状態', '登録先', '登録した日時', '登録先の ID', '最初の案']);
-  assert.deepEqual(sheet._meta.hiddenColumns, [15, 16]);
+    '置いた日時', '判断', '状態', '登録先', '登録した日時', '登録先の ID', '最初の案']);
+  assert.deepEqual(sheet._meta.hiddenColumns, [16, 17]);
   assert.deepEqual(plain(tray.ensure()), { added: [] });
   assert.deepEqual(sheet.values()[0], header);
   assert.ok(ss.getSheetByName('過去の案'));
@@ -55,7 +55,7 @@ test('ensure：なければ作り、二度呼んでも同じ。人が列を並�
   const wider = env.WitGas.tray.open({ kinds: KINDS, fields: FIELDS.concat({ key: '担当' }) });
   assert.throws(() => wider.counts(), { name: 'TrayLayoutError' });
   assert.deepEqual(plain(wider.ensure()), { added: ['承認トレイ：担当', '過去の案：担当'] });
-  assert.equal(sheet.values()[0][16], '担当');
+  assert.equal(sheet.values()[0][17], '担当');
 });
 
 test('add：番号を振って「案」で置き、プルダウンを付ける。同じ元からは二度置かない', () => {
@@ -248,6 +248,30 @@ test('counts・sources・rewrites：過去の案に移しても、元ごとの�
   assert.deepEqual(plain(tray.counts()), { 案: 1, 登録中: 0, 登録済み: 0, 却下: 0 });
   assert.deepEqual([plain(tray.sources()), plain(tray.rewrites())], before);
   assert.equal(tray.add({ source: 's1', drafts: [task('A')] }).already, true, '過去の案にある元からも、二度置かない');
+});
+
+test('oldestDraftAt：まだ「案」の行のうち、一番古い日時を返す。列のない古い表は ensure で足せる', () => {
+  const { env, tray, sheet, col, get, set, dest } = setup();
+  assert.equal(tray.oldestDraftAt(), null);
+  const days = [];
+  for (const s of ['s1', 's2', 's3']) {
+    days.push(env.clock.now());
+    tray.add({ source: s, drafts: [task(s)] });
+    env.clock.advance(24 * 60 * 60 * 1000);
+  }
+  assert.equal(get('T-000001', '置いた日時').getTime(), days[0]);
+  assert.equal(tray.oldestDraftAt().getTime(), days[0]);
+  set('T-000001', '判断', '承認');
+  set('T-000002', '判断', '修正');
+  tray.apply(dest);
+  assert.equal(tray.oldestDraftAt().getTime(), days[1], '登録した行は数えず、「修正」の行は数える');
+  assert.equal(tray.archive().moved, 1);
+  assert.equal(tray.oldestDraftAt().getTime(), days[1]);
+
+  sheet.getRange(1, col('置いた日時')).setValues([['メモ']]); // 列を足す前の表
+  assert.throws(() => tray.oldestDraftAt(), { name: 'TrayLayoutError' });
+  assert.deepEqual(plain(tray.ensure()), { added: ['承認トレイ：置いた日時'] });
+  assert.equal(tray.oldestDraftAt(), null, '日時が空の行は数えない');
 });
 
 test('rewrites：人が書き直して登録した案だけを数える', () => {

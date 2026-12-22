@@ -29,7 +29,7 @@ WitGas.tray = (function () {
 
   var COL = {
     number: '番号', kind: '種類', title: '案の題名', detail: '詳細',
-    quote: '元の文', source: '元の場所', parent: '親の番号', decision: '判断', state: '状態',
+    quote: '元の文', source: '元の場所', parent: '親の番号', placedAt: '置いた日時', decision: '判断', state: '状態',
     url: '登録先', registeredAt: '登録した日時', id: '登録先の ID', first: '最初の案'
   };
   var HIDDEN = [COL.id, COL.first];
@@ -38,6 +38,7 @@ WitGas.tray = (function () {
   WIDTHS[COL.title] = 260;
   WIDTHS[COL.detail] = 320;
   WIDTHS[COL.quote] = 260;
+  WIDTHS[COL.placedAt] = 130;
   WIDTHS[COL.registeredAt] = 130;
 
   /**
@@ -174,6 +175,7 @@ WitGas.tray = (function () {
 
       var t = table_(cfg.sheetName);
       var numbers = reserve_(known, a.drafts.length);
+      var now = new Date();
       var rows = a.drafts.map(function (d, i) {
         var byName = {};
         byName[COL.number] = numbers[i];
@@ -183,6 +185,7 @@ WitGas.tray = (function () {
         byName[COL.quote] = asText_(d.quote);
         byName[COL.source] = asText_(a.source);
         byName[COL.parent] = typeof d.parent === 'number' ? numbers[d.parent] : (d.parent || '');
+        byName[COL.placedAt] = now;
         byName[COL.state] = STATE.draft;
         byName[COL.first] = asText_(snapshot_(d.title, d.detail, normalFields_(d.fields)));
         cfg.fields.forEach(function (f) {
@@ -193,6 +196,7 @@ WitGas.tray = (function () {
       });
       var start = t.sheet.getLastRow() + 1;
       t.sheet.getRange(start, 1, rows.length, t.width).setValues(rows);
+      t.sheet.getRange(start, t.at[COL.placedAt] + 1, rows.length, 1).setNumberFormat(DATE_TIME_FORMAT);
       choices_(t, start, rows.length, COL.decision, [DECISION.approve, DECISION.revise, DECISION.reject]);
       cfg.fields.forEach(function (f) {
         if (f.choices) choices_(t, start, rows.length, f.key, f.choices);
@@ -406,6 +410,16 @@ WitGas.tray = (function () {
       return out;
     }
 
+    /** まだ「案」のままの行のうち、一番古いものを置いた日時（Date）。案がなければ null。日時が空の行は数えない。 */
+    function oldestDraftAt() {
+      var t = table_(cfg.sheetName);
+      return readAll_(t).reduce(function (oldest, r) {
+        var at = r.values_[t.at[COL.placedAt]];
+        if (r.state !== STATE.draft || !at || typeof at.getTime !== 'function') return oldest;
+        return oldest === null || at.getTime() < oldest.getTime() ? at : oldest;
+      }, null);
+    }
+
     /** 元ごとの案の数と、終わった（登録済みか却下）数。過去の案も数える。 */
     function sources() {
       var out = {};
@@ -473,7 +487,9 @@ WitGas.tray = (function () {
         });
         var start = to.sheet.getLastRow() + 1;
         to.sheet.getRange(start, 1, values.length, to.width).setValues(values);
-        to.sheet.getRange(start, to.at[COL.registeredAt] + 1, values.length, 1).setNumberFormat(DATE_TIME_FORMAT);
+        [COL.placedAt, COL.registeredAt].forEach(function (c) {
+          to.sheet.getRange(start, to.at[c] + 1, values.length, 1).setNumberFormat(DATE_TIME_FORMAT);
+        });
         SpreadsheetApp.flush();
       }
       settled.reverse().forEach(function (r) {
@@ -489,6 +505,7 @@ WitGas.tray = (function () {
       add: add,
       apply: apply,
       counts: counts,
+      oldestDraftAt: oldestDraftAt,
       sources: sources,
       rewrites: rewrites,
       archive: archive
@@ -582,7 +599,7 @@ WitGas.tray = (function () {
       fields: fields,
       columns: [COL.number, COL.kind, COL.title, COL.detail]
         .concat(fields.map(function (f) { return f.key; }))
-        .concat([COL.quote, COL.source, COL.parent, COL.decision, COL.state, COL.url, COL.registeredAt, COL.id, COL.first]),
+        .concat([COL.quote, COL.source, COL.parent, COL.placedAt, COL.decision, COL.state, COL.url, COL.registeredAt, COL.id, COL.first]),
       properties: opts.properties || PropertiesService.getScriptProperties()
     };
   }
