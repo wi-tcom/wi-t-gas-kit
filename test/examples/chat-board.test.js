@@ -1,0 +1,253 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { createGasEnv } = require('../helpers/gas-env');
+
+const EXAMPLE = 'examples/chat-board';
+const DIR = path.join(__dirname, '..', '..', EXAMPLE);
+const PARTS = JSON.parse(fs.readFileSync(path.join(DIR, 'parts.json'), 'utf8'));
+const NOW = Date.parse('2026-12-22T13:00:00+09:00');
+const at = (t) => Date.parse(t + '+09:00') / 1000;
+
+function setup() {
+  const env = createGasEnv({ files: PARTS, extra: [EXAMPLE + '/main.js'], startMs: NOW });
+  const ss = env.SpreadsheetApp.addSpreadsheet('BOOK', { active: true });
+  const chat = { messages: [], code: 200 };
+  const ai = { items: [], code: 200, stop: 'end_turn', calls: [] };
+  env.context.UrlFetchApp = {
+    fetch(url, o) {
+      const reply = (code, body) => ({ getResponseCode: () => code, getContentText: () => JSON.stringify(body) });
+      if (url.startsWith('https://api.chatwork.com/')) {
+        assert.equal(url, 'https://api.chatwork.com/v2/rooms/111/messages?force=1');
+        assert.equal(o.headers['x-chatworktoken'], 'chat-key');
+        return reply(chat.code, chat.messages.slice(-100));
+      }
+      assert.equal(url, 'https://api.anthropic.com/v1/messages');
+      assert.equal(o.headers['x-api-key'], 'ai-key');
+      const p = JSON.parse(o.payload);
+      ai.calls.push({ payload: p, data: JSON.parse(p.messages[0].content) });
+      return reply(ai.code, { stop_reason: ai.stop, content: [{ type: 'text', text: JSON.stringify({ items: ai.items }) }] });
+    }
+  };
+  const events = new Map();
+  const cal = {
+    createAllDayEvent(title, date) {
+      const id = 'ev' + (events.size + 1);
+      const ev = {
+        title, date, getId: () => id, getAllDayStartDate: () => ev.date,
+        setTitle(t) { ev.title = t; }, setAllDayDate(d) { ev.date = d; }, deleteEvent() { events.delete(id); }
+      };
+      events.set(id, ev);
+      return ev;
+    },
+    getEventById: (id) => events.get(id) || null
+  };
+  const calendars = {};
+  env.context.CalendarApp = {
+    getOwnedCalendarsByName: (n) => (calendars[n] ? [calendars[n]] : []),
+    createCalendar: (n) => (calendars[n] = cal)
+  };
+  env.PropertiesService.getScriptProperties().setProperty('CHATWORK_TOKEN', 'chat-key');
+  env.PropertiesService.getScriptProperties().setProperty('CLAUDE_API_KEY', 'ai-key');
+  env.context.migrateChatBoard();
+  const rows = (name) => {
+    const sh = ss.getSheetByName(name);
+    const v = sh.values().slice(0, sh.getLastRow()); // 空にした行は、実機と同じく数えない
+    return v.slice(1).map((r) => Object.fromEntries(v[0].map((h, i) => [h, r[i] === undefined ? '' : r[i]])));
+  };
+  const put = (name, i, col, value) => {
+    const sh = ss.getSheetByName(name);
+    sh.getRange(i + 2, sh.values()[0].indexOf(col) + 1, 1, 1).setValues([[value]]);
+  };
+  const set = (key, value) => put('設定', rows('設定').findIndex((r) => r['項目'] === key), '値', value);
+  set('グループの番号', '111');
+  set('読み始める日', '2026-12-22');
+  set('失敗の通知先', 'admin@example.org');
+  return { env, ss, chat, ai, events, calendars, rows, put, set, run: () => env.context.runChatBoard() };
+}
+
+const msg = (id, time, name, body, update) => ({ message_id: String(id), account: { account_id: 1, name }, body, send_time: at(time), update_time: update || 0 });
+const item = (o) => ({ kind: '追加', todo_id: '', project: 'A', subject: '12本目', stage: '編集', person: '編集さん', task: '初稿を出す', due: '2026-12-23', confidence: '高', message_id: '1', ...o });
+const day = (d) => new Date(d.getTime() + 9 * 3600000).toISOString().slice(0, 10);
+
+test('読む → 案ができる → 「反映」を選ぶまで ToDo は変わらない → 反映', () => {
+  const t = setup();
+  t.chat.messages = [msg(1, '2026-12-22T09:00:00', '進行さん', '[To:9]編集さん 初稿は明日までにお願いします')];
+  t.ai.items = [item()];
+  assert.equal(t.run().status, 'success');
+  assert.equal(t.rows('ToDo').length, 0);
+  const p = t.rows('AIの案')[0];
+  assert.deepEqual([p['案の番号'], p['種類'], p['状態'], p['元のメッセージ']], ['P-0001', '追加', '未判断', 'https://www.chatwork.com/#!rid111-1']);
+  t.put('AIの案', 0, '判断', '反映');
+  t.env.context.applyChatBoard();
+  const todo = t.rows('ToDo')[0];
+  assert.deepEqual([todo['番号'], todo['次に動く人'], day(todo['期限']), day(todo['番が回った日']), todo['状態']], ['T-0001', '編集さん', '2026-12-23', '2026-12-22', '進行中']);
+  assert.equal(t.rows('AIの案')[0]['状態'], '反映済み');
+  assert.equal(t.rows('状況')[0]['目印'], '明日まで');
+  t.env.context.applyChatBoard();
+  assert.equal(t.rows('ToDo').length, 1);
+});
+
+test('同じメッセージは 2 度読まない。直されたメッセージと新しいメッセージだけを読む。始める日より前は読まない', () => {
+  const t = setup();
+  t.chat.messages = [msg(0, '2026-12-21T23:00:00', '進行さん', '前の日の話'), msg(1, '2026-12-22T09:00:00', '進行さん', '一つ目')];
+  t.run();
+  assert.deepEqual(t.ai.calls[0].data.messages.map((m) => m.message_id), ['1']);
+  t.run();
+  assert.equal(t.ai.calls.length, 1);
+  t.chat.messages[1] = msg(1, '2026-12-22T09:00:00', '進行さん', '直した', at('2026-12-22T10:00:00'));
+  t.chat.messages.push(msg(2, '2026-12-22T11:00:00', '編集さん', '二つ目'));
+  t.run();
+  assert.deepEqual(t.ai.calls[1].data.messages.map((m) => [m.message_id, m.text]), [['1', '直した'], ['2', '二つ目']]);
+});
+
+test('AI に渡す前に、お金などのメッセージを外し、連絡先と URL を伏せる。本文と鍵はどこにも残さない', () => {
+  const t = setup();
+  t.chat.messages = [
+    msg(1, '2026-12-22T09:00:00', '進行さん', 'お見積もりは30万円です'),
+    msg(2, '2026-12-22T09:01:00', '進行さん', '連絡先は taro@example.com か 090-1234-5678、0312345678。見本 https://example.com/x?id=1 12月23日 0:03〜0:05'),
+    msg(3, '2026-12-22T09:02:00', '進行さん', '[qt][qtmeta aid=1 time=2]引用の中身[/qt][rp aid=1 to=111-2]ひみつの本文')
+  ];
+  t.ai.items = [item({ message_id: '3' })];
+  t.run();
+  const sent = JSON.stringify(t.ai.calls[0].payload);
+  for (const x of ['30万円', 'taro@', '090-1234', '0312345678', 'example.com', '引用の中身', 'chat-key', 'ai-key']) assert.ok(!sent.includes(x), x);
+  assert.ok(sent.includes('12月23日 0:03〜0:05'));
+  const saved = JSON.stringify(t.ss.getSheets().map((s) => s.values())) + JSON.stringify(t.env.logs) + JSON.stringify(t.env.PropertiesService.dump()['chatBoard.seen:111']);
+  for (const x of ['ひみつの本文', '30万円です', 'chat-key', 'ai-key']) assert.ok(!saved.includes(x), x);
+  assert.match(t.rows('実行記録').at(-1)['メッセージ'], /渡さない 1/);
+});
+
+test('AI の答えのうち、知らない番号・ない日付・式は通さない', () => {
+  const t = setup();
+  t.chat.messages = [msg(1, '2026-12-22T09:00:00', '進行さん', 'お願いします')];
+  t.ai.items = [item({ message_id: '999' }), item({ kind: '完了', todo_id: 'T-0099' }), item({ due: '2026-02-30', project: 'Z', task: '=IMPORTXML("x")' })];
+  t.run();
+  const p = t.rows('AIの案');
+  assert.equal(p.length, 1);
+  assert.deepEqual([p[0]['期限'], p[0]['案件'], p[0]['やる事'][0]], ['', '', "'"]);
+  assert.match(t.rows('実行記録').at(-1)['メッセージ'], /使えない案 2/);
+});
+
+test('更新は書かれた所だけを直し、人が変わったら番が回った日も直す。完了で状況から消える', () => {
+  const t = setup();
+  t.chat.messages = [msg(1, '2026-12-22T09:00:00', '進行さん', 'a')];
+  t.ai.items = [item()];
+  t.run(); t.put('AIの案', 0, '判断', '反映');
+  t.env.clock.advance(24 * 3600000);
+  t.chat.messages.push(msg(2, '2026-12-23T09:00:00', '編集さん', 'b'));
+  t.ai.items = [item({ kind: '更新', todo_id: 'T-0001', person: '確認さん', task: '', due: '', stage: '社内の確認', message_id: '2' })];
+  t.run();
+  assert.equal(t.ai.calls[1].data.open_todos[0].todo_id, 'T-0001');
+  t.put('AIの案', 1, '判断', '反映'); t.env.context.applyChatBoard();
+  let todo = t.rows('ToDo')[0];
+  assert.deepEqual([todo['次に動く人'], todo['やる事'], day(todo['期限']), day(todo['番が回った日'])], ['確認さん', '初稿を出す', '2026-12-23', '2026-12-23']);
+  t.chat.messages.push(msg(3, '2026-12-23T10:00:00', '確認さん', 'c'));
+  t.ai.items = [item({ kind: '完了', todo_id: 'T-0001', message_id: '3' })];
+  t.run(); t.put('AIの案', 2, '判断', '反映'); t.env.context.applyChatBoard();
+  assert.equal(t.rows('ToDo')[0]['状態'], '完了');
+  assert.equal(t.rows('状況').length, 0);
+  const trend = t.rows('推移');
+  assert.deepEqual(trend.map((r) => [day(r['日付']), r['進行中'], r['完了（累計）']]), [['2026-12-22', 0, 0], ['2026-12-23', 0, 1]]);
+});
+
+test('AI が失敗したら、読んだ印を付けず、通知して、次の回にもう一度読む', () => {
+  const t = setup();
+  t.chat.messages = [msg(1, '2026-12-22T09:00:00', '進行さん', 'a')];
+  t.ai.code = 529;
+  assert.equal(t.run().status, 'failure');
+  assert.equal(t.env.MailApp.sent.length, 1);
+  t.ai.code = 200; t.ai.stop = 'max_tokens';
+  assert.equal(t.run().status, 'failure');
+  t.ai.stop = 'end_turn'; t.ai.items = [item()];
+  t.run();
+  assert.equal(t.rows('AIの案').length, 1);
+});
+
+test('案を書いた直後に止まっても、同じ案を 2 度作らない', () => {
+  const t = setup();
+  t.chat.messages = [msg(1, '2026-12-22T09:00:00', '進行さん', 'a')];
+  t.ai.items = [item()];
+  t.run();
+  t.env.PropertiesService.getScriptProperties().deleteProperty('chatBoard.seen:111');
+  t.run();
+  assert.equal(t.rows('AIの案').length, 1);
+  assert.equal(t.ai.calls.length, 1);
+});
+
+test('100 件を越えて間が空いたら、読み漏れの恐れを残す', () => {
+  const t = setup();
+  const many = (from) => Array.from({ length: 100 }, (_, i) => msg(from + i, '2026-12-22T09:00:00', '進行さん', 'x'));
+  t.chat.messages = many(1); t.run();
+  t.chat.messages = many(500); t.run();
+  assert.match(t.rows('実行記録').at(-1)['メッセージ'], /読み漏れの恐れ/);
+  assert.ok(t.env.PropertiesService.dump()['chatBoard.seen:111'].length < 9000);
+});
+
+test('カレンダー：入れる・表に合わせて直す・カレンダー側の移動を期限に戻す・完了で消す', () => {
+  const t = setup();
+  t.set('カレンダーに入れる', 'はい');
+  t.chat.messages = [msg(1, '2026-12-22T09:00:00', '進行さん', 'a')];
+  t.ai.items = [item()];
+  t.run(); t.put('AIの案', 0, '判断', '反映'); t.run();
+  assert.equal(t.events.size, 1);
+  const ev = [...t.events.values()][0];
+  assert.deepEqual([ev.title, day(ev.date)], ['【A】初稿を出す（編集さん）', '2026-12-23']);
+  t.run();
+  assert.equal(t.events.size, 1);
+  t.put('ToDo', 0, '期限', new Date('2026-12-25T00:00:00+09:00')); t.run();
+  assert.equal(day(ev.date), '2026-12-25');
+  ev.date = new Date('2026-12-26T00:00:00+09:00'); t.run();
+  assert.equal(day(t.rows('ToDo')[0]['期限']), '2026-12-26');
+  assert.equal(day(ev.date), '2026-12-26');
+  t.put('ToDo', 0, '状態', '完了'); t.run();
+  assert.equal(t.events.size, 0);
+  assert.equal(t.rows('ToDo')[0]['予定'], '');
+});
+
+test('目印の順番', () => {
+  const t = setup();
+  const m = (due, who, since) => t.env.context.chatBoardMark_({ '期限': due, '次に動く人': who, '番が回った日': since }, '2026-12-22', 2).mark;
+  assert.deepEqual([
+    m('2026-12-21', '', ''), m('2026-12-22', 'x', ''), m('2026-12-23', 'x', ''), m('', 'x', '2026-12-20'), m('', '', '2026-12-21'), m('', 'x', '2026-12-21'), m('2026-12-30', 'x', '2026-12-21')
+  ], ['期限切れ', '今日まで', '明日まで', '声かけ', '人を入れる', '期限を入れる', '予定どおり']);
+});
+
+test('鍵がない・設定が空なら、日本語で知らせる。架空の会話は Chatwork の鍵なしで動く', () => {
+  const t = setup();
+  t.env.PropertiesService.getScriptProperties().deleteProperty('CHATWORK_TOKEN');
+  t.env.SpreadsheetApp.ui.alerts.length = 0;
+  t.run();
+  assert.match(t.env.SpreadsheetApp.ui.alerts[0], /CHATWORK_TOKEN がありません/);
+  t.ai.items = [item({ message_id: 'sample-1' })];
+  assert.equal(t.env.context.tryChatBoardSample().status, 'success');
+  assert.equal(t.rows('AIの案')[0]['元のメッセージ'], 'sample-1');
+  assert.ok(!t.ai.calls[0].data.messages.some((x) => x.text.includes('30万円')));
+});
+
+test('定時は 1 つだけ。権限の一覧は appsscript.json と同じ。メニューの関数がある', () => {
+  const t = setup();
+  t.env.context.startChatBoard(); t.env.context.startChatBoard();
+  assert.equal(t.env.ScriptApp.getProjectTriggers().length, 1);
+  assert.equal(t.env.context.checkChatBoard().ok, true);
+  t.env.context.stopChatBoard();
+  assert.equal(t.env.ScriptApp.getProjectTriggers().length, 0);
+  const manifest = JSON.parse(fs.readFileSync(path.join(DIR, 'appsscript.json'), 'utf8'));
+  assert.deepEqual(Array.from(t.env.context.CHAT_BOARD_SCOPES, (x) => x.scope), manifest.oauthScopes);
+  t.env.context.onOpen();
+  for (const i of t.env.SpreadsheetApp.ui.menus[0].items) if (i.functionName) assert.equal(typeof t.env.context[i.functionName], 'function');
+  t.env.context.writeChatBoardHandover();
+  assert.ok(!JSON.stringify(t.ss.getSheets().map((s) => s.values())).includes('chat-key'));
+});
+
+test('文中の [A] は残し、Chatwork の記号だけを外す。行が足りなければ足す', () => {
+  const t = setup();
+  assert.equal(t.env.context.chatBoardClean_('[info][title]お知らせ[/title][A] 12本目[/info][hr]'), 'お知らせ[A] 12本目');
+  const added = [];
+  t.env.context.chatBoardRoom_({ getMaxRows: () => 1000, insertRowsAfter: (a, n) => added.push([a, n]) }, 1003);
+  t.env.context.chatBoardRoom_({ getMaxRows: () => 1000, insertRowsAfter: (a, n) => added.push([a, n]) }, 1000);
+  assert.deepEqual(added, [[1000, 203]]);
+});
