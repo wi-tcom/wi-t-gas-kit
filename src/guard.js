@@ -262,6 +262,6 @@ WitGas.guard = (function () {
   }
 
   guard.failed = failed;
-  guard.VERSION = '0.5.0';
+  guard.VERSION = '0.6.0';
   return guard;
 })();

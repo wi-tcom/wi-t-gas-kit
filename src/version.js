@@ -8,4 +8,4 @@
  */
 var WitGas = WitGas || {};
 
-WitGas.version = '0.5.0';
+WitGas.version = '0.6.0';

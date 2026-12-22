@@ -15,6 +15,7 @@
  *   holdByOther({releaseAfterMs})  別の実行がロックを持っている状態にする
  *   failNextTryLock(err) / failNextRelease(err)  次の呼び出しを失敗させる
  *   calls                          呼び出しの記録
+ *   holdDocumentByOther(held)      スプレッドシートのロックを、別の実行が持っている状態にする
  */
 function createLockService(clock) {
   const OTHER = 'other';
@@ -85,7 +86,24 @@ function createLockService(clock) {
     return lock;
   }
 
+  // スプレッドシートのロックは、スクリプトのロックとは別に持つ
+  const doc = { holder: null };
+  function createDocumentLock() {
+    const execution = state.execution;
+    return {
+      tryLock() {
+        if (doc.holder !== null && doc.holder !== execution) return false;
+        doc.holder = execution;
+        return true;
+      },
+      releaseLock() { if (doc.holder === execution) doc.holder = null; }
+    };
+  }
+
   return {
+    getDocumentLock: createDocumentLock,
+    holdDocumentByOther(held) { doc.holder = held === false ? null : OTHER; },
+    isDocumentHeld: () => doc.holder !== null,
     getScriptLock() {
       state.calls.push({ method: 'getScriptLock' });
       return createLock();

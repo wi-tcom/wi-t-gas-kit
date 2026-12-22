@@ -457,7 +457,7 @@ WitGas.handover = (function () {
 
   return {
     collect: collect,
-    VERSION: '0.5.0',
+    VERSION: '0.6.0',
     write: write,
     DEFAULT_SHEET_NAME: DEFAULT_SHEET_NAME
   };
