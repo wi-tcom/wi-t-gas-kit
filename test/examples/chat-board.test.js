@@ -38,7 +38,7 @@ function setup() {
       const id = 'ev' + (events.size + 1);
       const ev = {
         title, date, getId: () => id, getAllDayStartDate: () => ev.date,
-        setTitle(t) { ev.title = t; }, setAllDayDate(d) { ev.date = d; }, deleteEvent() { events.delete(id); }
+        setTitle(t) { ev.title = t; }, setAllDayDate(d) { ev.date = d; }, setDescription(d) { ev.text = d; }, setColor(c) { ev.color = c; }, removeAllReminders() { ev.popups = []; }, addPopupReminder(m) { ev.popups.push(m); }, deleteEvent() { events.delete(id); }
       };
       events.set(id, ev);
       return ev;
@@ -160,8 +160,7 @@ test('AI が失敗したら、読んだ印を付けず、通知して、次の�
   t.ai.code = 529;
   assert.equal(t.run().status, 'failure');
   assert.equal(t.env.MailApp.sent.length, 1);
-  t.ai.code = 200; t.ai.stop = 'max_tokens';
-  assert.equal(t.run().status, 'failure');
+  t.ai.code = 200;
   t.ai.stop = 'end_turn'; t.ai.items = [item()];
   t.run();
   assert.equal(t.rows('AIの案').length, 1);
@@ -203,6 +202,13 @@ test('カレンダー：入れる・表に合わせて直す・カレンダー�
   ev.date = new Date('2026-12-26T00:00:00+09:00'); t.run();
   assert.equal(day(t.rows('ToDo')[0]['完了予定日(期限)']), '2026-12-26');
   assert.equal(day(ev.date), '2026-12-26');
+  assert.deepEqual([ev.color, ev.popups[0]], ['9', 2340]); // 2 日前の朝 9 時
+  assert.match(ev.text, /依頼した人：進行さん[\s\S]*元のやり取り：https/);
+  t.put('ToDo', 0, 'ステータス', '完了'); t.run();
+  assert.deepEqual([t.events.size, ev.title, ev.color, ev.popups.length], [1, '✓ 【A】初稿を出す（編集さん）', '8', 0]);
+  t.put('ToDo', 0, 'ステータス', '進行中'); t.run();
+  assert.deepEqual([ev.title, ev.color], ['【A】初稿を出す（編集さん）', '9']);
+  t.set('終わった予定を残す', 'いいえ');
   t.put('ToDo', 0, 'ステータス', '完了'); t.run();
   assert.equal(t.events.size, 0);
   assert.equal(t.rows('ToDo')[0]['予定'], '');
@@ -407,4 +413,186 @@ test('ToDo に空の行が挟まっていても、状況・AI に渡す ToDo・�
   t.run();
   assert.equal(t.rows('状況').length, 1);
   assert.equal(t.ai.calls.at(-1).data.open_todos.length, 1);
+});
+
+// ---- 0.5.0：難しい文・絵文字 ----
+
+test('お金の抜け道：絵文字・別の書き方・全角・空白入りも外す。回数や「円滑」は外さない', () => {
+  const t = setup();
+  const w = ['円', '万円', '契約', '請求', '見積', '単価', '報酬', '仮払い', '振込', 'パスワード'];
+  const hits = (x) => t.env.context.chatBoardHits_(t.env.context.chatBoardBare_(x).text, w, ['円滑', '円グラフ']).length > 0;
+  for (const x of ['💰30でお願いします', '今回は30マンで', '３０万でどうでしょう', '¥300,000', '三十万で決まりました', 'みつもり送ります', '見 積 も り です', '5000えん', '30k円', '💸の件です', 'ふりこみました', 'PASSWORDは後で', '見\u200B積です']) assert.ok(hits(x), x);
+  for (const x of ['再生が3万回を越えました', '円滑に進めたいです', '円グラフを直してください', '12月25日の18時まで', '視聴 10万PV でした', '1万人に届きました', 'えんぴつで直します', '来週に延期します', 'かんたんか教えてください']) assert.ok(!hits(x), x);
+});
+
+test('入れ子の引用・閉じていない引用・全角の番号は渡さない。引用の中のお金では本文を外さない', () => {
+  const t = setup();
+  const m = (x) => t.env.context.chatBoardMask_(x);
+  assert.equal(m('[qt]外[qt]内[/qt]まだ外[/qt]本文').text, '本文');
+  assert.equal(m('本文[qt]閉じていない引用').text, '本文');
+  for (const x of ['０９０−１２３４−５６７８', '090 1234 5678', '(03) 1234-5678', '+81 90 1234 5678']) assert.ok(!/1234/.test(m('電話は' + x + 'です').text), x);
+  assert.equal(m('ｔａｒｏ＠ｅｘａｍｐｌｅ．ｃｏｍ').text, '〔メール〕');
+  assert.equal(m('2026-12-25 の 18:00、再生 10000 回').text, '2026-12-25 の 18:00、再生 10000 回');
+  t.chat.messages = [msg(1, '2026-12-22T09:00:00', '進行さん', '[qt]お見積もりは30万円です[/qt]承知しました。明日までに出します')];
+  t.run();
+  assert.equal(t.rows('除外の記録')[0]['結果'], '一部を伏せて渡した');
+  assert.ok(!JSON.stringify(t.ai.calls[0].payload).includes('30万円です'));
+});
+
+test('絵文字だけの返事：意味を添えて渡す。新しい件・完了は作らず、更新は確かさ「低」', () => {
+  const t = setup();
+  const m = (x) => { const r = t.env.context.chatBoardMask_(x); return [r.text, r.icon]; };
+  assert.deepEqual(m('(roger)'), ['〔絵文字：了解〕', true]);
+  assert.deepEqual(m('👍🏻'), ['👍🏻', true]);
+  assert.deepEqual(m('[To:1](bow)！'), ['宛先:〔絵文字：おじぎ〕!', true]);
+  assert.deepEqual(m('OKです(y)'), ['OKです〔絵文字：いいね〕', false]);
+  t.chat.messages = [msg(1, '2026-12-22T09:00:00', '進行さん', 'a')];
+  t.ai.items = [item()];
+  t.run(); t.put('AIの案', 0, '判断', '反映');
+  t.chat.messages.push(msg(2, '2026-12-22T10:00:00', '確認さん', '👌'));
+  t.ai.items = [item({ message_id: '2' }), item({ kind: '完了', todo_id: 'T-0001', message_id: '2' }), item({ kind: '更新', todo_id: 'T-0001', message_id: '2', confidence: '高' })];
+  t.run();
+  assert.equal(t.ai.calls[1].data.messages[0].icon_only, true);
+  assert.deepEqual(t.rows('AIの案').slice(1).map((p) => [p['種類'], p['確かさ']]), [['更新', '低']]);
+  assert.equal(t.rows('除外の記録')[1]['外した理由'], '絵文字だけ');
+});
+
+test('まだ判断していない案に続きの話が来たら、案を増やさず書き直す', () => {
+  const t = setup();
+  t.chat.messages = [msg(1, '2026-12-22T09:00:00', '進行さん', 'a')];
+  t.ai.items = [item()];
+  t.run();
+  t.chat.messages.push(msg(2, '2026-12-22T10:00:00', '編集さん', 'b'));
+  t.ai.items = [item({ kind: '更新', todo_id: 'P-0001', due: '2026-12-28', task: '', message_id: '2' })];
+  t.run();
+  assert.equal(t.ai.calls[1].data.open_todos[0].todo_id, 'P-0001');
+  const p = t.rows('AIの案');
+  assert.deepEqual([p.length, p[0]['種類'], day(p[0]['完了予定日(期限)']), p[0]['やる事'], p[0]['元のメッセージ']], [1, '追加', '2026-12-28', '初稿を出す', 'https://www.chatwork.com/#!rid111-2']);
+  assert.match(t.rows('実行記録').at(-1)['メッセージ'], /案の書き直し 1/);
+});
+
+test('件数が多い・長いときは分けて渡す。答えきれなければ半分にし、1 件でもだめなら残して先へ進む', () => {
+  const t = setup();
+  t.chat.messages = Array.from({ length: 35 }, (_, i) => msg(i + 1, '2026-12-22T09:00:00', '進行さん', 'x' + i));
+  t.run();
+  assert.deepEqual(t.ai.calls.map((c) => c.data.messages.length), [30, 5]);
+  t.ai.calls.length = 0; t.ai.stop = 'max_tokens';
+  t.chat.messages = [msg(101, '2026-12-22T10:00:00', '進行さん', 'あ'.repeat(13000)), msg(102, '2026-12-22T10:01:00', '進行さん', 'い')];
+  assert.equal(t.run().status, 'success');
+  assert.deepEqual(t.rows('除外の記録').slice(-2).map((r) => [r['結果'], r['外した理由']]), [['AIが読めなかった', '長いので途中まで'], ['AIが読めなかった', '']]);
+  assert.match(t.rows('実行記録').at(-1)['メッセージ'], /AIが読めない 2/);
+  const n = t.ai.calls.length; t.run();
+  assert.equal(t.ai.calls.length, n); // 同じ所で止まり続けない
+});
+
+test('名前は一覧の書き方にそろえる。メールアドレスは AI に渡さない', () => {
+  const t = setup();
+  t.ss.getSheetByName('連絡先').appendRow(['編集さん', 'hen@example.org', 'はい', '']);
+  t.chat.messages = [msg(1, '2026-12-22T09:00:00', '進行さん', 'a')];
+  t.ai.items = [item({ person: '編集' })];
+  t.run();
+  assert.equal(t.rows('AIの案')[0]['次に動く人'], '編集さん');
+  assert.ok(!JSON.stringify(t.ai.calls[0].payload).includes('hen@'));
+});
+
+// ---- 0.5.0：お知らせメール ----
+
+/** 12-21（月）に頼まれた作業を直接 ToDo に置く */
+function withTodos(list) {
+  const t = setup();
+  t.set('リマインドを送る', 'はい');
+  const sh = t.ss.getSheetByName('ToDo');
+  const head = sh.values()[0];
+  const d = (x) => (x ? new Date(x + 'T00:00:00+09:00') : '');
+  list.forEach((o, i) => {
+    const row = { '番号': 'T-000' + (i + 1), '案件': 'A', '何の件': '件' + i, 'やる事': '作業' + i, '次に動く人': '編集さん', '依頼日': d('2026-12-21'), 'ステータス': '進行中', '元のメッセージ': 'https://www.chatwork.com/#!rid111-' + i, ...o };
+    row['完了予定日(期限)'] = d(o.due); row['完了日'] = d(o.done);
+    sh.appendRow(head.map((h) => (row[h] === undefined ? '' : row[h])));
+  });
+  t.ss.getSheetByName('連絡先').appendRow(['編集さん', 'hen@example.org', 'はい', '']);
+  t.goto = (x) => t.env.clock.advance(Date.parse(x + '+09:00') - t.env.clock.now());
+  t.mails = () => t.env.MailApp.sent;
+  return t;
+}
+
+test('2 日前に、担当ごとに 1 通。同じお知らせは 2 度送らない。時刻の前と夜は送らない', () => {
+  const t = withTodos([{ due: '2026-12-24' }, { due: '2026-12-24' }, { due: '2026-12-25' }, { due: '2026-12-24', '次に動く人': '知らない人' }, { due: '2026-12-24', 'ステータス': '休止' }]);
+  t.set('知らせる時刻', 14); t.run();
+  assert.equal(t.mails().length, 0);
+  t.goto('2026-12-22T19:05:00'); t.run();
+  assert.equal(t.mails().length, 0);
+  t.set('知らせる時刻', 9);
+  t.goto('2026-12-23T09:05:00'); t.run(); t.run();
+  assert.equal(t.mails().length, 1);
+  const m = t.mails()[0];
+  assert.deepEqual([m.to, m.subject], ['hen@example.org', '近い予定のお知らせ（3件）']);
+  assert.match(m.body, /編集さん\n[\s\S]*もうすぐ予定日です[\s\S]*あと1日|予定日を迎えます/);
+  assert.match(m.body, /dates=20261224\/20261225/);
+  assert.ok(!/知らない人|遅れ|至急|督促/.test(m.body));
+  assert.deepEqual(t.rows('送った記録').map((r) => [r['届け先'], r['ToDoの番号'], r['結果']]), [['編集さん', 'T-0001', '送った'], ['編集さん', 'T-0002', '送った'], ['編集さん', 'T-0003', '送った']]);
+  assert.ok(!JSON.stringify(t.ss.getSheetByName('送った記録').values()).includes('hen@'));
+});
+
+test('いつ知らせるか：2 日前・休みにかかる分は前の平日・当日・過ぎたあと 1 回', () => {
+  const t = setup();
+  const k = (today, due, off) => t.env.context.chatBoardDueKind_({ '番号': 'T-1', 'ステータス': '進行中', '次に動く人': 'x', '依頼日': '2026-12-01', '完了予定日(期限)': due }, today, { '期限の何日前に知らせるか': 2, '休みの日': off || '' });
+  assert.equal(k('2026-12-22', '2026-12-24'), 'before'); // 火 → 木
+  assert.equal(k('2026-12-21', '2026-12-24'), '');
+  assert.equal(k('2026-12-25', '2026-12-28'), 'before'); // 2 日前が土曜なので、金曜に
+  assert.equal(k('2026-12-25', '2026-12-26'), 'day'); // 土曜が予定日なら、金曜に
+  assert.equal(k('2026-12-29', '2027-01-04', '2026-12-30, 2026-12-31, 2027-01-01'), 'before'); // 年末の休みをまたぐ
+  assert.equal(k('2026-12-28', '2026-12-25'), 'after');
+});
+
+test('予定日が変わったら、新しい日でもう一度知らせる。「いいえ」の人には送らない', () => {
+  const t = withTodos([{ due: '2026-12-24' }]);
+  t.run();
+  assert.equal(t.mails().length, 1);
+  t.put('ToDo', 0, '完了予定日(期限)', new Date('2026-12-25T00:00:00+09:00'));
+  t.goto('2026-12-23T10:00:00'); t.run();
+  assert.equal(t.mails().length, 2);
+  t.put('連絡先', 0, '知らせる', 'いいえ');
+  t.goto('2026-12-25T10:00:00'); t.run();
+  assert.equal(t.mails().length, 2);
+});
+
+test('試しの宛先：本人には送らず、だれあてだったかを書く。送れなかったら次の回にもう一度', () => {
+  const t = withTodos([{ due: '2026-12-24' }]);
+  t.set('試しの宛先', 'me@example.org');
+  t.env.MailApp.failNextSend(new Error('x'));
+  assert.equal(t.run().status, 'failure');
+  assert.equal(t.rows('送った記録')[0]['結果'], '失敗');
+  t.run();
+  const m = t.mails().filter((x) => /近い予定/.test(x.subject));
+  assert.deepEqual([m.length, m[0].to], [1, 'me@example.org']);
+  assert.match(m[0].body, /本番では「編集さん」に届く/);
+});
+
+test('まとめ役：朝のまとめは 1 日 1 通。週の最後の平日の夕方に、できたことをまとめる', () => {
+  const t = withTodos([{ due: '2026-12-21' }, { due: '2026-12-24', 'ステータス': '完了', done: '2026-12-22', '何の件': '2章の写真' }, { due: '2026-12-30', '何の件': '日程表' }]);
+  t.set('リマインドを送る', 'いいえ'); t.set('まとめ役のメール', 'pm@example.org');
+  t.run(); t.run();
+  assert.equal(t.mails().length, 1);
+  assert.match(t.mails()[0].body, /1日超過[\s\S]*声かけの文：編集さん、「件0」のご様子はいかがでしょうか/);
+  t.goto('2026-12-25T16:00:00'); t.run();
+  t.goto('2026-12-25T17:10:00'); t.run(); t.run();
+  const w = t.mails().filter((x) => /今週できたこと/.test(x.subject));
+  assert.equal(w.length, 1);
+  assert.match(w[0].body, /次の1件が終わりました[\s\S]*✓ 【A】2章の写真[\s\S]*12\/30（水）　日程表/);
+});
+
+test('見本のメールは自分にだけ送り、記録に残さない。文の中の記号はそのまま出さない', () => {
+  const t = withTodos([{ due: '2026-12-23', 'やる事': '<b>A</b> & B' }]);
+  assert.ok(t.env.context.tryChatBoardMail().sent >= 1);
+  assert.ok(t.mails().every((m) => m.to === 'admin@example.org' && m.subject.startsWith('【試し】')));
+  assert.ok(t.mails()[0].htmlBody.includes('&lt;b&gt;A&lt;/b&gt; &amp; B'));
+  assert.equal(t.rows('送った記録').length, 0);
+});
+
+test('チャットが読めなくても、一覧とお知らせは止めない', () => {
+  const t = withTodos([{ due: '2026-12-24' }]);
+  t.chat.code = 500;
+  assert.equal(t.run().status, 'failure');
+  assert.equal(t.rows('状況').length, 1);
+  assert.equal(t.mails().filter((m) => m.to === 'hen@example.org').length, 1);
 });
