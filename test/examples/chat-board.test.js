@@ -598,3 +598,16 @@ test('チャットが読めなくても、一覧とお知らせは止めない',
   assert.equal(t.rows('状況').length, 1);
   assert.equal(t.mails().filter((m) => m.to === 'hen@example.org').length, 1);
 });
+
+test('期限を決めずに待つと決まったら、期限が消えて、超過にもお知らせにもならない', () => {
+  const t = withTodos([{ due: '2026-12-20' }]);
+  t.set('リマインドを送る', 'いいえ');
+  t.chat.messages = [msg(1, '2026-12-22T09:00:00', '進行さん', '急がず待ちます')];
+  t.ai.items = [item({ kind: '更新', todo_id: 'T-0001', due: 'なし', status: '確認待ち' })];
+  t.run();
+  assert.equal(t.rows('AIの案')[0]['完了予定日(期限)'], 'なし');
+  t.put('AIの案', 0, '判断', '反映'); t.set('リマインドを送る', 'はい'); t.run();
+  assert.equal(t.rows('ToDo')[0]['完了予定日(期限)'], '');
+  assert.equal(t.rows('状況')[0]['超過日数'], 0);
+  assert.equal(t.mails().length, 0);
+});

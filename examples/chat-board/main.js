@@ -277,7 +277,7 @@ function chatBoardApply_(ss, c) {
         next['ステータス'] = CHAT_BOARD.states.done;
         next['完了日'] = p['メッセージの日'];
       } else {
-        ['今の段階', '次に動く人', 'やる事', '開始日', '完了予定日(期限)', 'ステータス'].forEach(function (k) { if (p[k] !== '') next[k] = p[k]; });
+        ['今の段階', '次に動く人', 'やる事', '開始日', '完了予定日(期限)', 'ステータス'].forEach(function (k) { if (p[k] !== '') next[k] = p[k] === 'なし' ? '' : p[k]; });
         if (next['次に動く人'] && next['次に動く人'] !== todo.rows[at]['次に動く人']) next['番が回った日'] = p['メッセージの日'];
       }
       chatBoardSet_(todo, at, next);
@@ -418,7 +418,7 @@ function chatBoardReadPart_(ss, s, c, room, part, safe, checks) {
     var at = chatBoardFind_(plan.rows, '案の番号', p['ToDoの番号']);
     if (at >= 0) {
       var next = { '元のメッセージ': chatBoardLink_(room, p.message), 'メッセージの日': p['メッセージの日'], '確かさ': p['確かさ'] };
-      ['今の段階', '次に動く人', 'やる事', '開始日', '完了予定日(期限)', 'ステータス'].forEach(function (k) { if (p[k] !== '') next[k] = p[k]; });
+      ['今の段階', '次に動く人', 'やる事', '開始日', '完了予定日(期限)', 'ステータス'].forEach(function (k) { if (p[k] !== '') next[k] = p[k] === 'なし' ? '' : p[k]; });
       chatBoardSet_(plan, at, next);
       c.merged++;
       return;
@@ -563,6 +563,8 @@ function chatBoardAsk_(ss, s, messages, open, key) {
     '- person と requester は、people にある人ならその書き方にそろえる。',
     '- 日付（due・start）は YYYY-MM-DD。「明日」などは、そのメッセージの日付から数える。書かれていなければ空にする。推測で入れない。',
     '- due は、終わらせる予定の日（締切）。頼んだ人の締切のあとに、動く人が別の日を約束していたら、最後に決まった日にする。start は、始めると書かれた日。',
+    '- due は、person が task を終える日。同じ件で、そのあとに別の人がする作業の日は入れない。前からの due が変わっていなければ空にする。あとの作業も日が決まっていれば、別の「追加」にする。',
+    '- 期限を決めずに待つと決まったら（「分かり次第で」「急がず待つ」など）、「更新」にして due に「なし」と書く。まだ決めていないだけなら空にする。',
     '- status は、その件の今の様子。始めていれば「進行中」、相手の返事や確認を待っていれば「確認待ち」、止めると決めたら「休止」、まだ始めていなければ「未着手」。「更新」で変わりが読み取れないときは空にする。',
     '- requester は、その件を頼んだ人の名前。自分から言い出した事や、はっきりしないときは空にする。',
     '- request は、頼まれた内容を 80 文字までにまとめた文。元の文をそのまま写さない。task は、次に動く人が今する事。',
@@ -639,7 +641,7 @@ function chatBoardCheckItem_(it, messages, open, s, people) {
     '依頼者': isNew ? chatBoardName_(text(it.requester, 20), people) : target['依頼者'],
     '依頼日': isNew ? chatBoardDate_(msg.day) : target['依頼日'],
     '依頼内容': isNew ? text(it.request, 100) : target['依頼内容'],
-    '開始日': date(it.start), '完了予定日(期限)': date(it.due),
+    '開始日': date(it.start), '完了予定日(期限)': !isNew && it.due === 'なし' ? 'なし' : date(it.due),
     'ステータス': it.kind === '完了' ? CHAT_BOARD.states.done : ['未着手', '進行中', '確認待ち', '休止'].indexOf(it.status) >= 0 ? it.status : '',
     '確かさ': ['高', '中', '低'].indexOf(it.confidence) >= 0 && !msg.icon ? it.confidence : '低',
     'メッセージの日': chatBoardDate_(msg.day), '判断': ''
