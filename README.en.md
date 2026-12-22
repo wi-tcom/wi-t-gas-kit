@@ -642,6 +642,8 @@ notion.createOnce({                             // does nothing if a page with t
 | `relationIds(page, name)` | Reads all related page IDs, beyond the first 25 |
 | `createPage(c)` / `createOnce(c)` | Creates / looks up the key first and creates only if missing |
 | `findByKey(c)` / `updatePage(id, properties)` | Finds by key / updates properties |
+| `checkProperties(dataSourceId, types)` | Check that the properties you need exist with the right types. If not, throws `NotionSchemaError` (names in `e.problems`) |
+| `setParagraph(blockId, parts)` | Replace the text of one paragraph block. A part with `url` (`{text, url}`) becomes a link |
 
 Build values with `WitGas.notion.prop` (`title`, `text`, `number`, `select`, `multiSelect`, `checkbox`, `url`, `date`, `relation`) and read them with `WitGas.notion.value(page, name)`. Passing an empty value clears the property.
 

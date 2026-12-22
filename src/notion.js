@@ -245,7 +245,61 @@ WitGas.notion = (function () {
       return call('patch', '/pages/' + encodeURIComponent(pageId), null, { properties: properties }, true);
     }
 
+    /**
+     * データソースに、要る項目が要る型でそろっているかを確かめる（人が項目名を変えたときに、書く前に気づくため）。
+     * 足りないものがあれば NotionSchemaError を投げる。e.problems に「期限（ない）」のような一覧が入る（値は入らない）。
+     * @param {string} dataSourceId
+     * @param {Object<string, string>} types 項目の名前 → 型（'title'・'rich_text'・'select'・'date'・'relation' など）
+     * @return {boolean} そろっていれば true
+     */
+    function checkProperties(dataSourceId, types) {
+      checkId_(dataSourceId, 'checkProperties');
+      if (!types || typeof types !== 'object' || Object.keys(types).length === 0) {
+        throw new TypeError('WitGas.notion.checkProperties: types is required ({name: type})');
+      }
+      var res = call('get', '/data_sources/' + encodeURIComponent(dataSourceId), null);
+      if (!res || !res.properties || typeof res.properties !== 'object') {
+        throw error_('NotionResponseError', 'data source returned an unexpected shape');
+      }
+      var problems = [];
+      Object.keys(types).forEach(function (name) {
+        if (!has_(res.properties, name)) {
+          problems.push(name + '（ない）');
+        } else if (res.properties[name].type !== types[name]) {
+          problems.push(name + '（型が ' + res.properties[name].type + '。要るのは ' + types[name] + '）');
+        }
+      });
+      if (problems.length) {
+        var e = error_('NotionSchemaError', 'properties do not match: ' + problems.join(', ') + ' (data source ' + dataSourceId + ')');
+        e.problems = problems;
+        throw e;
+      }
+      return true;
+    }
+
+    /**
+     * 段落のブロック 1 つの文を書き換える（同じ中身で二度呼んでも結果は同じ）。
+     * @param {string} blockId ブロックの ID（Notion の「ブロックへのリンクをコピー」の # の後ろ）
+     * @param {Array<{text: string, url?: string}>} parts 文のかたまり。url を付けるとリンクになる
+     */
+    function setParagraph(blockId, parts) {
+      checkId_(blockId, 'setParagraph');
+      if (!Array.isArray(parts) || parts.length === 0) {
+        throw new TypeError('WitGas.notion.setParagraph: parts must be a non-empty array');
+      }
+      var rich = [];
+      parts.forEach(function (p) {
+        richText_(p.text).forEach(function (t) {
+          if (p.url) t.text.link = { url: String(p.url) };
+          rich.push(t);
+        });
+      });
+      return call('patch', '/blocks/' + encodeURIComponent(blockId), null, { paragraph: { rich_text: rich } }, true);
+    }
+
     return {
+      checkProperties: checkProperties,
+      setParagraph: setParagraph,
       query: query,
       queryPage: queryPage,
       changedSince: changedSince,

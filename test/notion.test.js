@@ -184,3 +184,29 @@ test('引数の確かめと、http.js がないとき', () => {
   assert.throws(() => env.WitGas.notion.client({}), /opts\.token is required/);
   assert.throws(() => createGasEnv({ files: ['notion.js'] }).WitGas.notion.client({ token: 'x' }), /copy http\.js/);
 });
+
+test('checkProperties：そろっていれば true。足りない・型が違うときは、項目の名前を並べて止まる', () => {
+  const { calls, notion } = setup(() => ({ body: { properties: { 期限: { type: 'date' }, 状態: { type: 'status' } } } }));
+  assert.equal(notion.checkProperties(DS, { 期限: 'date' }), true);
+  assert.equal(calls[0].url, 'https://api.notion.com/v1/data_sources/' + DS);
+  assert.equal(calls[0].method, 'get');
+  assert.throws(() => notion.checkProperties(DS, { 期限: 'date', 担当: 'select', 状態: 'select' }), (e) => {
+    assert.equal(e.name, 'NotionSchemaError');
+    assert.deepEqual(plain(e.problems), ['担当（ない）', '状態（型が status。要るのは select）']);
+    return true;
+  });
+  assert.throws(() => notion.checkProperties(DS, {}), { name: 'TypeError' });
+});
+
+test('setParagraph：段落の文を書き換える。url を付けたところはリンクになり、503 のあとはやり直す', () => {
+  const { calls, notion } = setup((c, n) => n === 1 ? { status: 503 } : { body: { object: 'block' } });
+  notion.setParagraph(PAGE, [{ text: '未承認の案 2 件 ' }, { text: '承認トレイ', url: 'https://example.com/tray' }]);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].method, 'patch');
+  assert.equal(calls[1].url, 'https://api.notion.com/v1/blocks/' + PAGE);
+  assert.deepEqual(calls[1].json, { paragraph: { rich_text: [
+    { type: 'text', text: { content: '未承認の案 2 件 ' } },
+    { type: 'text', text: { content: '承認トレイ', link: { url: 'https://example.com/tray' } } }
+  ] } });
+  assert.throws(() => notion.setParagraph(PAGE, []), { name: 'TypeError' });
+});

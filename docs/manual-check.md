@@ -319,6 +319,12 @@ function checkNotion_many() {   // 120 件を読む準備。1 回だけ動かす
   }
 }
 
+function checkNotion_schema() {   // CHECK_BLOCK：確認用のページに置いた段落の「ブロックへのリンクをコピー」の # の後ろ
+  console.log(notion_().checkProperties(p_('CHECK_DATA_SOURCE'), { 期限: 'date' }));
+  notion_().setParagraph(p_('CHECK_BLOCK'), [{ text: '確認 ' }, { text: 'リンク', url: 'https://example.com/' }]);
+  notion_().checkProperties(p_('CHECK_DATA_SOURCE'), { ない項目: 'date' });
+}
+
 function checkChatwork() {
   var cw = WitGas.chatwork.client({ token: p_('CHATWORK_TOKEN') });
   var id = cw.send(p_('CHECK_ROOM'), '確認 1 ' + WitGas.chatwork.plain('[info]記法[/info]'));
@@ -536,6 +542,7 @@ HTML から作った PDF の体裁に崩れの指摘はなかった（「シン�
 | X11 | 登録済みの 1 行の「状態」を「登録中」に書き換えて `checkTray_apply` | 「登録済み」に戻る。Notion に 2 つめができない |
 | X12 | `checkTray_archive` を実行 | 3 件が「過去の案」へ移り、トレイから消える。日付と日時の表示が変わらない |
 | X13 | `appsscript.json` に `"urlFetchWhitelist": ["https://api.notion.com/", "https://api.chatwork.com/", "https://api.anthropic.com/", "https://api.openai.com/"]` を足して X1・X5 を実行し、次に Notion の行だけを消して X2 を実行 | 並べた相手だけが呼べ、消した相手は呼べない（この設定が効くかの確認） |
+| X14 | `checkNotion_schema` を実行（先にプロパティ `CHECK_BLOCK` を置く） | `true` のあと、段落が「確認 リンク」になり、`NotionSchemaError`（ない項目（ない））で止まる |
 
 ### 見本：CSV照合
 
@@ -878,7 +885,7 @@ INV-006,ﾌﾒｲ,"10,000",2026/1/9
 
 ### 次に確かめること
 
-- 部品集 0.6.0 の新しい部品（notion・chatwork・ai・tray）：X1〜X13。
+- 部品集 0.6.0 の新しい部品（notion・chatwork・ai・tray）：X1〜X14。
 - 未確認の項目：L1・L7・L8・R6・R7・R8・W5・W7・N4・E6。権限の部分は、部品ごとに別のプロジェクトに分けて確かめる。
 - 直した resume の動き（最初の項目の前で区切る）は、実機ではまだ起こせていない（Node のテストで確認済み）。遅れが再び起きたときに、ログの `setup` とあわせて確かめる。
 - 直したところは、すべて確かめた（W9・C6・E7・E8）。E7 のメール（件名 `[WitGas] 失敗: CSV照合 (CsvFormatError)`）はオーナーが受信を確かめる。
