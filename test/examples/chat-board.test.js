@@ -210,10 +210,58 @@ test('カレンダー：入れる・表に合わせて直す・カレンダー�
 
 test('目印の順番', () => {
   const t = setup();
-  const m = (due, who, since) => t.env.context.chatBoardMark_({ '完了予定日(期限)': due, '次に動く人': who, '番が回った日': since }, '2026-12-22', 2).mark;
+  const m = (due, who, since) => t.env.context.chatBoardMark_({ '完了予定日(期限)': due, '次に動く人': who, '最後に動いた日': since }, '2026-12-22', 2).mark;
   assert.deepEqual([
     m('2026-12-21', '', ''), m('2026-12-22', 'x', ''), m('2026-12-23', 'x', ''), m('', 'x', '2026-12-20'), m('', '', '2026-12-21'), m('', 'x', '2026-12-21'), m('2026-12-30', 'x', '2026-12-21')
   ], ['期限切れ', '今日まで', '明日まで', '声かけ', '人を入れる', '期限を入れる', '予定どおり']);
+});
+
+test('残り日数・超過日数・動いていない日数・注目の点数と理由', () => {
+  const t = setup();
+  const m = (due, who, since) => {
+    const x = t.env.context.chatBoardMark_({ '完了予定日(期限)': due, '次に動く人': who, '最後に動いた日': since }, '2026-12-22', 2);
+    return [x.left, x.over, x.still, x.score, x.why];
+  };
+  assert.deepEqual(m('2026-12-19', 'x', '2026-12-17'), ['', 3, 5, 85, '3日超過、5日動きなし']);
+  assert.deepEqual(m('2026-12-22', 'x', '2026-12-22'), [0, 0, 0, 40, '今日まで']);
+  assert.deepEqual(m('2026-12-25', 'x', '2026-12-21'), [3, 0, 1, 15, 'あと3日']);
+  assert.deepEqual(m('', '', '2026-12-22'), ['', 0, 0, 30, '担当が未定、期限が未定']);
+  assert.deepEqual(m('2026-12-30', 'x', '2026-12-22'), [8, 0, 0, 0, '']);
+});
+
+test('最後に動いた日：AI の更新はメッセージの日、手で直したら今日。期限だけの変更では動いたことにしない', () => {
+  const t = setup();
+  t.chat.messages = [msg(1, '2026-12-22T09:00:00', '進行さん', 'a')];
+  t.ai.items = [item({ due: '2026-12-31' })];
+  t.run(); t.put('AIの案', 0, '判断', '反映'); t.env.context.applyChatBoard();
+  t.env.clock.advance(3 * 86400000); // 12-25
+  t.env.context.applyChatBoard();
+  assert.deepEqual([t.rows('状況')[0]['動いていない日数'], t.rows('状況')[0]['残り日数']], [3, 6]);
+  t.put('ToDo', 0, '完了予定日(期限)', new Date('2026-12-24T00:00:00+09:00')); t.env.context.applyChatBoard();
+  assert.deepEqual([t.rows('状況')[0]['動いていない日数'], t.rows('状況')[0]['超過日数']], [3, 1]);
+  t.chat.messages.push(msg(2, '2026-12-24T10:00:00', '編集さん', 'b'));
+  t.ai.items = [item({ kind: '更新', todo_id: 'T-0001', status: '確認待ち', due: '', message_id: '2' })];
+  t.run(); t.put('AIの案', 1, '判断', '反映'); t.env.context.applyChatBoard();
+  assert.equal(day(t.rows('ToDo')[0]['最後に動いた日']), '2026-12-24');
+  t.put('ToDo', 0, '次に動く人', '別の人'); t.env.context.applyChatBoard();
+  assert.equal(day(t.rows('ToDo')[0]['最後に動いた日']), '2026-12-25');
+});
+
+test('注目トップ10：点の高い順に 10 件まで。減ったら余りを消す', () => {
+  const t = setup();
+  t.chat.messages = [msg(1, '2026-12-22T09:00:00', '進行さん', 'a')];
+  t.ai.items = Array.from({ length: 12 }, (_, i) => item({ subject: 's' + i, due: '2026-12-' + String(10 + i).padStart(2, '0') }));
+  t.run(); for (let i = 0; i < 12; i++) t.put('AIの案', i, '判断', '反映');
+  t.env.context.applyChatBoard();
+  let top = t.rows('注目トップ10');
+  assert.equal(top.length, 10);
+  assert.deepEqual([top[0]['順位'], top[9]['順位']], [1, 10]);
+  assert.ok(top.every((x, i) => i === 0 || top[i - 1]['点数'] >= x['点数']));
+  assert.equal(top[0]['注目の理由'], '12日超過');
+  for (let i = 0; i < 11; i++) t.put('ToDo', i, 'ステータス', '完了');
+  t.env.context.applyChatBoard();
+  top = t.rows('注目トップ10');
+  assert.equal(top.length, 1);
 });
 
 test('鍵がない・設定が空なら、日本語で知らせる。架空の会話は Chatwork の鍵なしで動く', () => {
