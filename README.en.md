@@ -20,6 +20,7 @@ Rather than scaffolding or feature snippets, this kit focuses on operational par
 | `WitGas.handover` | Write a handover document to a sheet | Implemented (verified on GAS: H1–H6 passed; see [results](docs/manual-check.md), Japanese) |
 | `WitGas.reconcile` | Match two tables by key | Implemented (partly verified on GAS through the CSV example and C6; C1–C5 not yet; see [results](docs/manual-check.md), Japanese) |
 | `WitGas.notion` / `WitGas.chatwork` / `WitGas.ai` | Read and write Notion / send and read Chatwork / ask an AI (Claude, ChatGPT) for a draft; all use `WitGas.http` | Implemented (Node tests only; not yet verified on GAS) |
+| `WitGas.mask` | Drop lines on chosen topics and hide contact details before passing text to an AI or other service | Implemented (Node tests only; not yet verified on GAS) |
 | `WitGas.tray` | Approval tray: register only the drafts a person approves | Implemented (Node tests only; not yet verified on GAS) |
 
 ### Examples
@@ -718,6 +719,30 @@ As checked on 2026-12-22. It can change, so read the official pages before use.
 - **Claude**: per the official "[API and data retention](https://platform.claude.com/docs/en/manage-claude/api-and-data-retention)" page, prompts and outputs are not retained by default and are not used for training without permission. The exceptions are the models listed as Covered Models (kept for 30 days), and content flagged for misuse or required by law.
 - **ChatGPT (OpenAI)**: responses are stored for at least 30 days by default, so `store: false` is always sent (per the comments in the official [openai-node](https://github.com/openai/openai-node)). Other retention, such as abuse-monitoring logs, was not verified because the official page could not be opened.
 
+## WitGas.mask — drop and hide before sending
+
+Run text through this before passing it to an AI or another outside service. Lines with chosen words or amounts of money are dropped, and contact details are hidden.
+
+```js
+var r = WitGas.mask.clean(minutesText, { words: ['見積', '契約', '新製品'], allow: ['契約社員'] });
+r.text;    // '日程の話です。\n（外した行）\n連絡は 〔メール〕 へ。'
+r.dropped; // 1 (lines dropped)
+r.reasons; // { '見積': 1, '金額の形': 1 } (count per matched word; never the text itself)
+r.hidden;  // { url: 0, mail: 1, phone: 0, number: 0 }
+```
+
+| Name | Default | Meaning |
+|------|---------|---------|
+| `words` | `WitGas.mask.WORDS` | Drop anything containing these words. Choose them per company, for example in the settings sheet |
+| `allow` | `[]` | Words that are fine even though they contain one of the above |
+| `money` | `true` | Also drop amounts such as "300,000円" or "30万" when no word matches |
+| `unit` | `'line'` | What to drop. `'text'` drops everything if any line matches (for example one chat message) |
+
+- Hidden: URLs, email addresses, phone numbers, and numbers of 12 digits or more (such as cards). Dates, times, and ranges are kept.
+- Full-width and half-width forms and words split by spaces are matched too. Text that is not hidden keeps its original characters, so a quote that comes back can be checked against `r.text`.
+- **Matching is by word and shape, so other wording gets through.** Names of people and companies, postal addresses, phone numbers that do not start with 0 or +, and account numbers under 12 digits are not hidden. A person must decide whether the text may be sent.
+- `reasons` contains the chosen words as they are. If the words themselves are sensitive, log only `dropped`.
+
 ## WitGas.tray — approval tray
 
 Puts drafts made by AI or automation on the "承認トレイ" sheet, one row each, and registers only the rows a person marks "承認" (approve). You pass the destination as functions, so it can be Notion or any other table.
@@ -784,6 +809,7 @@ Run `tray_().ensure()` once first to create the sheets ("承認トレイ" and "�
 | Scope | Part | Reason |
 |-------|------|--------|
 | `https://www.googleapis.com/auth/script.external_request` | `WitGas.http` (`WitGas.notion`, `WitGas.chatwork`, `WitGas.ai`) | Call external APIs (`UrlFetchApp`). Not needed if you use none of the three |
+| (none) | `WitGas.mask` | Only edits text; uses no GAS service |
 | (no extra) | `WitGas.tray` | Writes to the given spreadsheet (same scope as `runlog`). The last number is kept in script properties |
 | (no extra) | `WitGas.settings`, `WitGas.migrate` | The settings sheet is in the active spreadsheet (`spreadsheets.currentonly` is expected to suffice); schema versions are script properties |
 | (no extra) | `WitGas.handover` | Uses `script.scriptapp` to list triggers and `spreadsheets` to write and open other spreadsheets (both listed elsewhere in this table). Without `script.scriptapp`, triggers are reported as not readable. Reading the authorized scopes is expected to need no extra scope (verified by H2) |

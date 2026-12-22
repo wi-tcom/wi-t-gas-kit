@@ -271,7 +271,7 @@ test('版：見本の名前と版、部品集の版、入っている部品ご�
   const parts = rows.filter((r) => String(r[0]).startsWith('WitGas.'));
   assert.deepEqual(parts.map((r) => r[0]), [
     'WitGas.ai', 'WitGas.chatwork', 'WitGas.guard', 'WitGas.handover', 'WitGas.http', 'WitGas.lock',
-    'WitGas.migrate', 'WitGas.notify', 'WitGas.notion', 'WitGas.reconcile', 'WitGas.resume',
+    'WitGas.mask', 'WitGas.migrate', 'WitGas.notify', 'WitGas.notion', 'WitGas.reconcile', 'WitGas.resume',
     'WitGas.runlog', 'WitGas.settings', 'WitGas.tray'
   ]);
   assert.ok(parts.every((r) => r[1] === kit && r.length === 2), '版がそろっていれば備考は空');

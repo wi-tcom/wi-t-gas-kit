@@ -20,6 +20,7 @@ GAS（Google Apps Script）を「先方が安心して使い続けられる」�
 | `WitGas.handover` | 引き継ぎ書をシートに書く | 実装済み（実機確認：H1〜H6 合格。[結果](docs/manual-check.md#結果の記録)） |
 | `WitGas.reconcile` | 2 つの表をキーで突き合わせる | 実装済み（実機確認：一部済み。見本「CSV照合」と C6 で確認、C1〜C5 は未。[結果](docs/manual-check.md#結果の記録)） |
 | `WitGas.notion` / `WitGas.chatwork` / `WitGas.ai` | Notion の読み書き／Chatwork に送る・読む／AI（Claude・ChatGPT）に下書きを頼む。中で `WitGas.http` を使う | 実装済み（Node のテストのみ。実機確認は未） |
+| `WitGas.mask` | AI などに渡す前に、決めた話題の行を外し、連絡先などを伏せる | 実装済み（Node のテストのみ。実機確認は未） |
 | `WitGas.tray` | 案を置き、人が承認した行だけを登録する承認トレイ | 実装済み（Node のテストのみ。実機確認は未） |
 
 ### 見本
@@ -739,6 +740,30 @@ r.data.tasks; r.usage; // { input, output } 使った量（トークン）
 - **Claude**：公式の「[API and data retention](https://platform.claude.com/docs/en/manage-claude/api-and-data-retention)」では、API に渡した文と返事は既定では残らず、許可なく学習に使われません。例外は「Covered Models」に挙がるモデル（30 日残る）と、不正利用の疑いや法律上の求めがある場合です。
 - **ChatGPT（OpenAI）**：応答は既定で 30 日以上保存されるので、`store: false`（保存しない）を必ず付けています（公式の [openai-node](https://github.com/openai/openai-node) の説明による）。不正利用の監視の記録など、これ以外の残り方は、公式のページを開けず確かめていません。
 
+## WitGas.mask — 渡す前に外す・伏せる
+
+AI など、外へ文を渡す前に通します。決めた言葉や金額のある行を外し、連絡先などを伏せます。
+
+```js
+var r = WitGas.mask.clean(minutesText, { words: ['見積', '契約', '新製品'], allow: ['契約社員'] });
+r.text;    // '日程の話です。\n（外した行）\n連絡は 〔メール〕 へ。'
+r.dropped; // 1（外した行の数）
+r.reasons; // { '見積': 1, '金額の形': 1 }（当たった言葉ごとの数。文の中身は入らない）
+r.hidden;  // { url: 0, mail: 1, phone: 0, number: 0 }
+```
+
+| 名前 | 既定 | 内容 |
+|------|------|------|
+| `words` | `WitGas.mask.WORDS` | この言葉を含むものを外す。会社や仕事に合わせて「設定」シートなどで決める |
+| `allow` | `[]` | 上の言葉が中に入っていても、外さなくてよい言葉 |
+| `money` | `true` | 言葉がなくても、「300,000円」「30万」のような形があれば外す |
+| `unit` | `'line'` | 外す単位。`'text'` なら、1 行でも当たれば全体を外す（チャットの 1 通など） |
+
+- 伏せるもの：URL・メールアドレス・電話番号・12 桁以上の番号（カードなど）。日付・時刻・数の範囲は伏せません。
+- 全角・半角の違いや、間に空白を挟んだ書き方も見ます。伏せない所の書き方は元のまま残るので、返ってきた「元の文」を `r.text` と突き合わせられます。
+- **言葉と形で見分けるので、言い方が違えば残ります。** 人の名前・会社の名前・住所・0 から始まらない電話番号・12 桁より短い口座番号は伏せません。渡してよい文かどうかは、人が決めてください。
+- `reasons` には、決めた言葉がそのまま入ります。言葉そのものを知られたくないときは、実行記録には `dropped` だけを残してください。
+
 ## WitGas.tray — 承認トレイ
 
 AI や自動処理が作った案を 1 件 1 行で「承認トレイ」シートに置き、人が「承認」を選んだ行だけを登録します。登録先は関数で渡すので、Notion でも別の表でも使えます。
@@ -805,6 +830,7 @@ function applyDecisions() { // 判断を反映する（15 分ごとなど）
 | 権限 | 使う部品 | 理由 |
 |------|----------|------|
 | `https://www.googleapis.com/auth/script.external_request` | `WitGas.http`（`WitGas.notion`・`WitGas.chatwork`・`WitGas.ai`） | 外の API を呼ぶ（`UrlFetchApp`）。この 3 つを使わなければ要らない |
+| （なし） | `WitGas.mask` | 文を直すだけで、GAS のサービスを使わない |
 | （追加なし） | `WitGas.tray` | 渡されたスプレッドシートに書く（`runlog` と同じ権限）。番号の控えはスクリプトのプロパティ |
 | （追加なし） | `WitGas.settings`・`WitGas.migrate` | 設定シートは開いているスプレッドシート（`spreadsheets.currentonly` で足りる見込み）、スキーマの版はスクリプトのプロパティ |
 | （追加なし） | `WitGas.handover` | トリガーの一覧に `script.scriptapp`、書き込みとほかのスプレッドシートを開くのに `spreadsheets` を使う（どちらもこの表のほかの行にあるもの）。`script.scriptapp` がなければトリガーは「読めなかった」と書く。承認済みの権限を読むのに追加の権限は要らない想定（実機確認は H2） |
