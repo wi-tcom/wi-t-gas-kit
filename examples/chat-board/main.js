@@ -275,7 +275,7 @@ function chatBoardRead_(ss, s, c, sample) {
   // 案を書いたあと、読んだ印を付ける前に止まっていたら、AI には渡し直さない
   if (safe.length > 0 && chatBoardFind_(plan.rows, '読み取り', batch) < 0) {
     var todo = chatBoardTable_(ss, 'todo');
-    var open = todo.rows.filter(function (t) { return t['ステータス'] !== CHAT_BOARD.states.done; });
+    var open = todo.rows.filter(function (t) { return t['番号'] !== '' && t['ステータス'] !== CHAT_BOARD.states.done; });
     var items = chatBoardAsk_(s, safe, open, chatBoardKey_('ai'));
     var rows = [];
     items.forEach(function (it) {
@@ -473,9 +473,9 @@ function chatBoardCalendar_(ss, s) {
 
 // ---- 4. 状況と推移（画面から読む表） ----
 
-/** 終わっても休んでもいない ToDo か */
+/** 終わっても休んでもいない ToDo か（空の行は数えない） */
 function chatBoardIsOpen_(t) {
-  return t['ステータス'] !== CHAT_BOARD.states.done && t['ステータス'] !== CHAT_BOARD.states.hold;
+  return t['番号'] !== '' && t['ステータス'] !== CHAT_BOARD.states.done && t['ステータス'] !== CHAT_BOARD.states.hold;
 }
 
 function chatBoardMark_(t, today, limit) {
@@ -614,6 +614,7 @@ function chatBoardTable_(ss, kind) {
     var tall = Math.max(1, sheet.getMaxRows() - 1);
     header.forEach(function (h, i) {
       if (CHAT_BOARD_DATE_RE.test(h)) sheet.getRange(2, i + 1, tall, 1).setNumberFormat('yyyy-mm-dd');
+      if (CHAT_BOARD_DATE_RE.test(h)) sheet.setColumnWidth(i + 1, 110);
       if (/日時$/.test(h)) sheet.getRange(2, i + 1, tall, 1).setNumberFormat('yyyy-mm-dd hh:mm');
       if (/^(やる事|何の件|依頼内容|元のメッセージ)$/.test(h)) sheet.setColumnWidth(i + 1, 260);
     });
@@ -651,6 +652,7 @@ function chatBoardAddColumns_(ss, kind) {
     var after = i === 0 ? 0 : names.indexOf(CHAT_BOARD[kind][i - 1]) + 1;
     sheet.insertColumnAfter(after);
     sheet.getRange(1, after + 1, 1, 1).setValues([[h]]).setFontWeight('bold');
+    sheet.setColumnWidth(after + 1, h === '依頼内容' ? 260 : 110);
     sheet.getRange(2, after + 1, Math.max(1, sheet.getMaxRows() - 1), 1).setNumberFormat(CHAT_BOARD_DATE_RE.test(h) ? 'yyyy-mm-dd' : '@');
   });
   if (kind === 'todo') {

@@ -346,3 +346,17 @@ test('ステータス：AI の案から入り、更新で空なら変えない�
   const v = t.ss.getSheetByName('ToDo')._meta.validations.at(-1);
   assert.deepEqual(Array.from(v.rule.list), ['未着手', '進行中', '確認待ち', '休止', '完了']);
 });
+
+test('ToDo に空の行が挟まっていても、状況・AI に渡す ToDo・カレンダーに混ざらない', () => {
+  const t = setup();
+  t.set('カレンダーに入れる', 'はい');
+  t.chat.messages = [msg(1, '2026-12-22T09:00:00', '進行さん', 'a')];
+  t.ai.items = [item(), item({ subject: 'x' })];
+  t.run(); [0, 1].forEach((i) => t.put('AIの案', i, '判断', '反映')); t.env.context.applyChatBoard();
+  const sh = t.ss.getSheetByName('ToDo');
+  sh.getRange(2, 1, 1, sh.getLastColumn()).setValues([Array(sh.getLastColumn()).fill('')]);
+  t.chat.messages.push(msg(2, '2026-12-22T10:00:00', '進行さん', 'b'));
+  t.run();
+  assert.equal(t.rows('状況').length, 1);
+  assert.equal(t.ai.calls.at(-1).data.open_todos.length, 1);
+});
