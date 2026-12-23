@@ -90,6 +90,15 @@ function createSheet(name) {
           return eachCell(grid, (r, c, fmt) => meta.formats.push({ row: r, col: c, numRows: 1, numCols: 1, fmt }));
         },
         setHorizontalAlignment: () => range,
+        setVerticalAlignment: () => range,
+        setWrap(on) {
+          (meta.wraps = meta.wraps || []).push({ row, col, numRows, numCols, on });
+          return range;
+        },
+        setNote(note) {
+          (meta.notes = meta.notes || []).push({ row, col, note });
+          return range;
+        },
         setValues(values) {
           if (values.length !== numRows || values.some((r) => r.length !== numCols)) {
             throw new Error('The number of rows or columns in the data does not match the range');
