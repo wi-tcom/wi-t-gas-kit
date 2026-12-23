@@ -13,7 +13,7 @@ test('決めた言葉の行だけを外し、ほかの行は残す。数と言�
   const r = mask.clean('来週までに案を出します。\n\n見積は 30 万円です。\r\n連絡は taro@example.com へ。');
   assert.equal(r.text, '来週までに案を出します。\n\n（外した行）\n連絡は 〔メール〕 へ。');
   assert.deepEqual(plain({ ...r, text: undefined }), {
-    kept: 2, dropped: 1, reasons: { 見積: 1, 金額の形: 1 }, hidden: { url: 0, mail: 1, phone: 0, number: 0 }
+    kept: 2, dropped: 1, reasons: { 見積: 1, 金額の形: 1 }, hidden: { url: 0, mail: 1, phone: 0, number: 0, id: 0, address: 0, name: 0 }, suspects: []
   });
 });
 
