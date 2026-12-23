@@ -13,7 +13,7 @@ WitGas.mask = (function () {
 
   var VERSION = '0.6.0';
   var DROPPED = '（外した行）';
-  var KINDS = { url: 'URL', mail: 'メール', phone: '電話番号', number: '番号', id: 'ID', address: '住所', name: '名前' };
+  var KINDS = { url: 'URL', mail: 'メール', phone: '電話番号', number: '番号', id: 'ID', address: '住所', room: '部屋番号', birth: '生年月日', name: '名前' };
 
   /** 外す言葉の例。使う側で足したり減らしたりする。 */
   var WORDS = [
@@ -64,6 +64,31 @@ WitGas.mask = (function () {
     '(?:\\s?[' + HAN + 'ァ-ヶーA-Za-z]{1,15}(?:ビル|マンション|ハイツ|コーポ|タワー|荘|館|棟))?(?:\\s?\\d{1,4}\\s?(?:号室|階|F))?', 'gu');
   var ADDRESS_LABEL_RE = /((?:ご?住所|お?送り先|送付先|お?届け先)\s*(?:は|:)\s*)([^\n。]*?[都道府県市区郡町村][^\n。]*?)(?=です|でございます|になります|まで|[。\n]|$)/g;
 
+  // ---- 部屋番号：建物の名前や「号室」と一緒に書かれた番号 ----
+
+  var HOMES = 'マンション|ハイツ|コーポ|アパート|メゾン|レジデンス|寮|荘';
+  var ROOM = '(?:[A-Z]' + DASH + '?)?\\d{1,4}(?:' + DASH + '\\d{1,4})?[A-Z]?';
+  var ROOM_END = '(?![\\dA-Za-z]|\\s*(?:(?:[年月日時分秒円人個枚件本部階回歳点冊台棟戸世室平万千つm㎡%:/.]|名(?!前)|番目)|' + DASH + '))';
+  var ROOM_RES = [
+    new RegExp('(^|[^\\dA-Za-z])()(' + ROOM + '\\s?号室)', 'g'),
+    new RegExp('((?:部屋|室)番号?)(\\s*(?:は|が|:)?\\s*)(' + ROOM + '(?:号室?)?)(?![\\dA-Za-z])', 'g'),
+    new RegExp('(部屋)(\\s*(?:は|が|:)\\s*)((?:[A-Z]' + DASH + '?)?\\d{3,4}(?:号)?)' + ROOM_END, 'g'),
+    new RegExp('((?:' + HOMES + ')[' + HAN + 'ァ-ヶーA-Za-z]{0,12})(\\s?の?\\s?)(' + ROOM + '号?)' + ROOM_END, 'gu')
+  ];
+  /** 会社の建物などは、部屋番号とほかの数を区別できないので、伏せずに知らせる */
+  var ROOM_SUSPECT_RE = new RegExp('(?:ビル|タワー|ハウス|会館|[A-Z\\d]棟)\\s?(?:[A-Z]' + DASH + '?)?\\d{3,4}(?:号)?' + ROOM_END, 'g');
+
+  // ---- 生年月日：「生年月日」「生まれ」などと一緒に書かれた日付 ----
+
+  var YEAR = '(?:(?:19|20)\\d\\d|(?:明治|大正|昭和|平成|令和|[MTSHR])\\s?\\.?(?:\\d{1,2}|元))';
+  var FULL_DATE = YEAR + '\\s*[年/.\\-]\\s*\\d{1,2}\\s*[月/.\\-]\\s*\\d{1,2}(?:\\s*日)?(?!\\d)';
+  var ANY_DATE = '(?:' + FULL_DATE + '|(?:19|20)\\d{6}(?!\\d)|' + YEAR + '\\s*年(?:\\s*\\d{1,2}\\s*月)?|\\d{1,2}\\s*[月/]\\s*\\d{1,2}(?:\\s*日)?(?!\\d))';
+  var BIRTH_RES = [
+    new RegExp('((?:生年月日|誕生日|(?:お)?生まれ|birthday|date of birth|DOB)(?:\\s*[(「][^)」\\n]{0,10}[)」])?)(\\s*(?:は|が|:)?\\s*)(' + ANY_DATE + ')', 'gi'),
+    new RegExp('()()(' + ANY_DATE + ')(?=\\s*(?:\\([^)\\n]{1,8}\\))?\\s*(?:生まれ|うまれ|生(?![' + HAN + 'ぁ-ん])|[がは]?(?:お)?誕生日))', 'gu')
+  ];
+  var BIRTH_SUSPECT_RE = new RegExp('(^|[^\\dA-Za-z])(' + FULL_DATE + ')', 'g');
+
   // ---- 人の名前：それらしい所から見つけ、見つけた名前は文の全体で伏せる ----
 
   /** よくある名字。「◯◯です」「「◯◯」」のように、敬称がない所で使う */
@@ -72,13 +97,35 @@ WitGas.mask = (function () {
     '中川 小野 田村 竹内 金子 中山 和田 石田 工藤 上田 森田 酒井 柴田 宮崎 横山 高木 安藤 宮本 大野 小島 谷口 今井 工藤 高田 増田 丸山 杉山 村田 ' +
     '大塚 新井 小山 平野 藤本 河野 上野 野口 武田 松井 千葉 菅原 岩崎 久保 木下 佐野 野村 松尾 市川 菊地 菊池 杉本 古川 大西 島田 水野 桜井 高野 渡部 ' +
     '吉川 山内 西田 飯田 西川 小松 北村 安田 五十嵐 川口 平田 関口 中田 久保田 服部 東 岩田 土屋 川崎 福島 本田 辻 樋口 秋山 田口 永井 中西 吉村 川上 ' +
-    '石原 大橋 松岡 馬場 浜田 森本 星野 矢野 浅野 大島 吉岡 小池 野田 荒木 大久保 熊谷 松浦 内田 山中 林 森 原').split(' ');
+    '石原 大橋 松岡 馬場 浜田 森本 星野 矢野 浅野 大島 吉岡 小池 野田 荒木 大久保 熊谷 松浦 内田 山中 松村 黒田 堀 尾崎 望月 永田 内藤 西山 大谷 早川 ' +
+    '荒井 大沢 平井 白石 桑原 片山 富田 本間 小田 北川 飯塚 栗原 関 萩原 榎本 須藤 高島 小沢 成田 松下 今村 石橋 緒方 椎名 三宅 篠原 西川 根本 横田 ' +
+    '林 森 原').split(' ');
   var READINGS = ('さとう すずき たかはし たなか いとう わたなべ やまもと なかむら こばやし かとう よしだ やまだ ささき やまぐち まつもと いのうえ きむら ' +
     'さいとう しみず やまざき やまさき あべ いけだ はしもと やました いしかわ なかじま まえだ ふじた ごとう おがわ おかだ むらかみ はせがわ こんどう いしい ' +
     'さかもと えんどう ふじい あおき ふくだ みうら にしむら ふじわら おおた まつだ はらだ おかもと なかの なかがわ おの たむら たけうち かねこ なかやま わだ').split(' ');
 
+  // ---- チャットから写した形（「10:32（タブ）名前（タブ）本文」「10:32 名前 本文」「名前（改行）本文」） ----
+
+  var CLOCK = '\\[?(?:(?:午前|午後|AM|PM) ?)?\\d{1,2}:\\d{2}(?::\\d{2})?(?: ?(?:AM|PM))?\\]?';
+  var WORD = '(?:[' + HAN + ']{1,5}|[ァ-ヶー]{2,10}|[A-Za-z]{2,15}|[ぁ-んー]{2,8})';
+  var CHAT_TAB_RE = new RegExp('^([ ]*' + CLOCK + ' *\\t *)([^\\t\\n]{1,30}?) *(?=\\t)', 'gim');
+  var CHAT_TITLE_RE = /^(\[LINE\] ?)([^\n]{1,30}?)(?=とのトーク|のトーク)/gim;
+  var CHAT_LINE_RE = new RegExp('^([ ]*' + CLOCK + '[ \\t]+)(' + WORD + ')(?: +([' + HAN + 'ぁ-んァ-ヶー]{1,5}))?(?= ?:|[ \\t]+\\S|[ \\t]*$)', 'gimu');
+  var CHAT_HEAD_RE = new RegExp('^([ ]*)(' + WORD + '(?: ' + WORD + ')?)(?=[ \\t]*(?:\\n[ \\t]*)?' + CLOCK + '[ \\t]*$)', 'gimu');
+  var ALONE_RE = new RegExp('^([ ]*)(' + WORD + '(?: ' + WORD + ')?)[ \\t]*$', 'gmu');
+  /** これがあれば、時刻の後ろの言葉は、動画の時間の説明ではなく送った人の名前とみる */
+  var CHAT_SIGN_RE = new RegExp('^[ ]*(?:20\\d\\d[./年]\\s?\\d{1,2}[./月]\\s?\\d{1,2}日?\\s?\\(?[月火水木金土日](?:曜日?)?\\)?[ ]*$|(?:午前|午後|\\[).{0,9}\\d:\\d\\d|' +
+    '(?:^|\\n)[ ]*' + WORD + '(?: ' + WORD + ')?[ ]*\\n[ ]*' + CLOCK + '[ ]*$|' +
+    CLOCK + '\\s.*(?:\\[(?:写真|画像|動画|スタンプ|ボイスメッセージ|ファイル|アルバム)\\]|メッセージの送信を取り消しました))', 'imu');
+  var NOT_SENDER = ('既読 未読 今日 昨日 明日 本日 写真 画像 動画 音声 通話 不在着信 スタンプ ファイル アルバム 修正 追加 質問 確認 変更 依頼 要望 表紙 裏表紙 目次 本文 冒頭 最後 最初 全体 全部 ' +
+    '以上 以下 追伸 補足 参考 注意 件名 宛先 日時 期限 背景 文字 字幕 色 音 了解 了解です 承知 承知しました はい いいえ ありがとう ありがとうございます すみません おはよう おはようございます こんにちは こんばんは ' +
+    'おねがいします よろしく OK NG BGM SE PDF URL TEL FAX MAIL PS LINE テロップ ロゴ タイトル ページ シーン カット メモ サイズ フォント デザイン オープニング エンディング ナレーション').split(' ');
+  /** 名字の後ろに続くとき、下の名前とみる終わりの字 */
+  var GIVEN_RE = new RegExp('^[' + HAN + ']{0,2}[子美恵香奈菜代江枝乃里郎太介助之也哉樹輝斗雄夫彦平司志史治哲誠健翔蓮湊葵凛陽結愛莉希未紀幸和]$', 'u');
+
   var CALLS = '様|さま|さん|氏(?!名)|殿|先生|君(?=[はがもをにとのへ、。])';
   var TITLES = '部長|課長|係長|社長|会長|専務|常務|店長|所長|主任|リーダー|マネージャー';
+  var CALLED_RE = new RegExp('(?:様|殿|氏|君|先生|' + TITLES + ')$');
   /** 敬称の前にあっても、名前ではないもの。ENDS は終わりが合えば、WHOLE は全体が合えば名前としない */
   var NOT_ENDS = /(?:仕|模|同|客|社|者|員|店|那|課|校|先|師|役|業者|担当|家族|団体|法人|企業|商店)$/;
   var NOT_WHOLE = ('一 多 有 異 同 両 各 皆 何 左 今 神 王 外 奥 子 母 父 兄 姉 弟 妹 孫 娘 嬢 姫 婆 爺 人 名 方 上 屋 部 御 宮 本 前 新 元 現 当 弊 貴 副 陰 隣 町 村 ' +
@@ -94,6 +141,7 @@ WitGas.mask = (function () {
   var INTRO_RE = new RegExp('((?:[' + HAN + ']{1,4} )?[' + HAN + ']{1,5}|[ァ-ヶー]{2,10}|[ぁ-ん]{2,8})(?=と申し|と申す)|([' + HAN + ']{2,5})(?=と(?:いい|言い)ます)', 'gu');
   var LABEL_RE = new RegExp('(?:担当者?|氏名|お?名前|宛名|署名|代表者?)[ \\t]*:[ \\t]*([' + HAN + ']{1,4} ?[' + HAN + ']{1,4}|[ァ-ヶー・]{2,12})', 'gu');
   var QUOTE_RE = new RegExp('((?:氏名|名前|名字|苗字|宛名)[^「\\n。]{0,20}[\\n。]?[^「\\n。]{0,5}「)([' + HAN + 'ぁ-んァ-ヶー ]{1,8})」', 'gu');
+  var PLACE_END = /[都道府県市区町村駅店]$/; // 名字と同じ地名
   var LONG_SURNAMES = SURNAMES.filter(function (x) { return x.length > 1; }).sort(longer_).join('|');
   // 「林です」のような 1 字の名字は、ふつうの言葉と重なるので、文の頭だけ
   var SURNAME_RE = new RegExp('((?:' + LONG_SURNAMES + ')(?: ?[' + HAN + ']{1,3})?|(?:^|[\\n。、 ])[ ]*(?:' +
@@ -111,16 +159,16 @@ WitGas.mask = (function () {
    * @param {string} [opts.unit='line'] 外す単位。'line' は行ごと、'sentence' は文ごと、'text' は 1 つでも当たれば全体
    * @param {boolean} [opts.people=false] 人の名前らしいもの（敬称・役職の前、「と申します」の前など）を伏せる
    * @param {string[]} [opts.names] 伏せる名前と別名。渡すと people も true になる
-   * @return {{text: string, kept: number, dropped: number, reasons: Object, hidden: Object, suspects: string[]}}
+   * @return {{text: string, kept: number, dropped: number, reasons: Object, hidden: Object, suspects: {name: string[], birth: string[], room: string[]}}}
    *     kept・dropped は、空のものを除いた行（文）の数（'text' なら全体で 1）。reasons は当たった言葉ごとの数。
-   *     hidden は {url, mail, phone, number, id, address, name} の数。ここまでは文の中身を含まない。
-   *     suspects は、people のとき、伏せなかったが名前かもしれない言葉（よくある名字。地名と区別できない）。
+   *     hidden は {url, mail, phone, number, id, address, room, birth, name} の数。ここまでは文の中身を含まない。
+   *     suspects は、伏せなかったが、名前（people のとき）・生年月日・部屋番号かもしれない所。
    *     人に確かめてもらうためのもので、中身なので記録に残さない
    */
   function clean(text, opts) {
     if (typeof text !== 'string') throw new TypeError('WitGas.mask.clean: text must be a string');
     var cfg = validate_(opts);
-    var out = { text: '', kept: 0, dropped: 0, reasons: {}, hidden: { url: 0, mail: 0, phone: 0, number: 0, id: 0, address: 0, name: 0 }, suspects: [] };
+    var out = { text: '', kept: 0, dropped: 0, reasons: {}, hidden: { url: 0, mail: 0, phone: 0, number: 0, id: 0, address: 0, room: 0, birth: 0, name: 0 }, suspects: { name: [], birth: [], room: [] } };
     var original = text.replace(/\r\n?/g, '\n');
     var map = normalize_(original);
     var spans = spans_(map.text, cfg);
@@ -130,7 +178,7 @@ WitGas.mask = (function () {
       var hits = hits_(part, cfg);
       if (hits.length === 0) {
         out.kept++;
-        if (cfg.people) suspects_(map.text, u, spans, cfg, out.suspects);
+        suspects_(map.text, u, spans, cfg, out.suspects);
         return hide_(original, map, u, spans, out.hidden);
       }
       out.dropped++;
@@ -208,8 +256,8 @@ WitGas.mask = (function () {
   function units_(t, unit, spans) {
     if (unit === 'text' || t === '') return [{ start: 0, end: t.length }];
     var ends = [];
-    // 文の終わり。「3!」の後ろに英数字が続くときと、URL の中では分けない
-    var re = unit === 'line' ? /\n/g : /\n|[。！？!?]+[」』）)"]*(?![。！？!?A-Za-z0-9=&\/])/g;
+    // 文の終わり。後ろに何が続いても分ける。URL やパスワードなど、伏せる所の中では分けない
+    var re = unit === 'line' ? /\n/g : /\n|[。！？!?]+[」』）)"]*/g;
     var m;
     while ((m = re.exec(t)) !== null) {
       var at = m.index;
@@ -223,6 +271,16 @@ WitGas.mask = (function () {
     }).filter(function (u) { return u.end > u.start; });
   }
 
+  /** fn(当たった文, 位置, 組…)。from は、行の始まり */
+  function each_(text, re, fn, from) {
+    re.lastIndex = 0;
+    var m;
+    while ((m = re.exec(text)) !== null) {
+      if (m[0] === '') re.lastIndex++;
+      fn(m[0], (from || 0) + m.index, m);
+    }
+  }
+
   /** 伏せる所。{kind, start, end}（そろえた文での位置）。先に見つけたものを優先する。 */
   function spans_(t, cfg) {
     var spans = [];
@@ -230,47 +288,45 @@ WitGas.mask = (function () {
       if (spans.some(function (x) { return start < x.end && end > x.start; })) return;
       spans.push({ kind: kind, start: start, end: end });
     }
-    /** fn(当たった文, 位置, 組…)。from は、行の始まり */
-    function each(text, re, fn, from) {
-      re.lastIndex = 0;
-      var m;
-      while ((m = re.exec(text)) !== null) {
-        if (m[0] === '') re.lastIndex++;
-        fn(m[0], (from || 0) + m.index, m);
-      }
-    }
     function before(at) { return t.charAt(at - 1); }
 
     // 数字や URL は、行をまたいでつなげない
     var from = 0;
     t.split('\n').forEach(function (line) {
-      each(line, URL_RE, function (m, at) { add('url', at, at + m.replace(/[.,;:!?]+$/, '').length); }, from);
-      each(line, MAIL_RE, function (m, at) { add('mail', at, at + m.length); }, from);
+      each_(line, URL_RE, function (m, at) { add('url', at, at + m.replace(/[.,;:!?]+$/, '').length); }, from);
+      each_(line, MAIL_RE, function (m, at) { add('mail', at, at + m.length); }, from);
       from += line.length + 1;
     });
     ID_RES.forEach(function (x) {
-      each(t, x.re, function (m, at, g) {
+      each_(t, x.re, function (m, at, g) {
         if (x.alone && /[A-Za-z0-9_\p{Script=Han}]/u.test(before(at))) return;
         var value = g[3].replace(/["'.,;:)\]]+$/, '');
         if (value.length >= 3) add('id', at + g[1].length + g[2].length, at + g[1].length + g[2].length + value.length);
       });
     });
+    BIRTH_RES.forEach(function (re) {
+      each_(t, re, function (m, at, g) { add('birth', at + g[1].length + g[2].length, at + g[1].length + g[2].length + g[3].length); });
+    });
     from = 0;
     t.split('\n').forEach(function (line) {
-      each(line, DIGITS_RE, function (m, at) {
+      each_(line, DIGITS_RE, function (m, at) {
         if (/[A-Za-z0-9_]/.test(before(at))) return; // 英数字の途中（型番など）
         var kind = numberKind_(m);
         if (kind) add(kind, at, at + m.length);
       }, from);
-      each(line, ZIP_RE, function (m, at, g) {
+      each_(line, ZIP_RE, function (m, at, g) {
         if ((!g[1] && !g[3]) || /[\dA-Za-z\-]/.test(before(at))) return; // 「100-2000 字」のような範囲
         add('address', at + (g[1] || '').length, at + m.length);
       }, from);
-      each(line, ADDRESS_LABEL_RE, function (m, at, g) { add('address', at + g[1].length, at + m.length); }, from);
-      each(line, ADDRESS_RE, function (m, at) { if (isAddress_(m)) add('address', at, at + m.length); }, from);
+      each_(line, ADDRESS_LABEL_RE, function (m, at, g) { add('address', at + g[1].length, at + m.length); }, from);
+      each_(line, ADDRESS_RE, function (m, at) { if (isAddress_(m)) add('address', at, at + m.length); }, from);
       from += line.length + 1;
     });
-    if (cfg.people) people_(t, cfg, each, add);
+    // 住所の中の部屋番号は、住所として伏せてある
+    ROOM_RES.forEach(function (re) {
+      each_(t, re, function (m, at, g) { add('room', at + g[1].length + g[2].length, at + g[1].length + g[2].length + g[3].length); });
+    });
+    if (cfg.people) people_(t, cfg, add);
     return spans;
   }
 
@@ -280,57 +336,153 @@ WitGas.mask = (function () {
       new RegExp('\\d' + DASH + '\\d+' + DASH + '\\d').test(m) || new RegExp('[町村]\\s?\\d{1,4}' + DASH).test(m);
   }
 
-  function people_(t, cfg, each, add) {
-    var found = cfg.names.slice();
+  function people_(t, cfg, add) {
+    var found = [];
+    cfg.names.forEach(remember);
+    /** 名前と、その中の名字・下の名前を覚える */
+    function remember(name) {
+      parts_(name).forEach(function (x) {
+        if (found.indexOf(x) < 0 && (x === name || cfg.allow.indexOf(x.toLowerCase()) < 0)) found.push(x);
+      });
+    }
     function see(name) {
       name = name.trim();
       if (name === '' || NOT_WHOLE.indexOf(name) >= 0 || NOT_ENDS.test(name) || cfg.allow.indexOf(name.toLowerCase()) >= 0) return false;
-      if (found.indexOf(name) < 0) found.push(name);
+      remember(name);
       return true;
     }
     function mark(at, name) { if (see(name)) add('name', at + (name.length - name.replace(/^\s+/, '').length), at + name.replace(/\s+$/, '').length); }
 
-    each(t, LABEL_RE, function (m, at, g) { mark(at + m.lastIndexOf(g[1]), g[1]); });
-    each(t, QUOTE_RE, function (m, at, g) {
+    chat_(t, cfg, found, function (at, name) {
+      remember(name);
+      add('name', at, at + name.length);
+    });
+    each_(t, LABEL_RE, function (m, at, g) { mark(at + m.lastIndexOf(g[1]), g[1]); });
+    each_(t, QUOTE_RE, function (m, at, g) {
       if (!THINGS.test(t.slice(Math.max(0, at - 8), at))) mark(at + g[1].length, g[2]);
     });
-    each(t, INTRO_RE, function (m, at) {
+    each_(t, INTRO_RE, function (m, at) {
       if (/^[ぁ-ん]/.test(m) && !/^[\s。、]?$/.test(t.charAt(at - 1))) return; // 「お願いしますと申し…」
       mark(at, m);
     });
     [CALL_RE, TITLE_RE].forEach(function (re) {
-      each(t, re, function (m, at, g) {
+      each_(t, re, function (m, at, g) {
         if (/[おご御]/.test(t.charAt(at - 1)) && g[1].length < 2) return; // お子様・ご主人様
         mark(at, g[1]);
       });
     });
-    each(t, SURNAME_RE, function (m, at, g) {
+    each_(t, SURNAME_RE, function (m, at, g) {
       var name = (g[1] || g[2]).replace(/^[\n。、 ]+/, '');
-      if (/[都道府県市区町村駅店]$/.test(name)) return; // 名字と同じ地名
+      if (PLACE_END.test(name)) return;
       mark(at + m.lastIndexOf(name), name);
     });
-    each(t, READING_RE, function (m, at) { mark(at, m); });
+    each_(t, READING_RE, function (m, at) { mark(at, m); });
 
+    cfg.single = found.filter(function (x) { return new RegExp('^[' + HAN + ']$', 'u').test(x); });
     // 見つけた名前は、敬称のない所でも伏せる。短い名前は、ふつうの言葉と重なるので敬称などがある所だけ
     found.sort(longer_).forEach(function (name) {
       var kana = /^[ぁ-んー]+$/.test(name);
       if (name.length < (kana ? 3 : 2)) return;
       var edge = /^[ァ-ヶー]+$/.test(name) ? /[ァ-ヶー]/ : (/^[A-Za-z .]+$/.test(name) ? /[A-Za-z]/ : null);
       var re = new RegExp(Array.from(name.replace(/\s/g, '')).map(function (c) { return c.replace(/[\\^$.*+?()[\]{}|\/\-]/g, '\\$&'); }).join(' ?'), 'gi');
-      each(t, re, function (m, at) {
+      each_(t, re, function (m, at) {
         if (edge && (edge.test(t.charAt(at - 1)) || edge.test(t.charAt(at + m.length)))) return;
         add('name', at, at + m.length);
       });
     });
   }
 
-  /** 伏せずに残る所にある、よくある名字を集める。 */
-  function suspects_(t, unit, spans, cfg, list) {
-    t.slice(unit.start, unit.end).replace(SUSPECT_RE, function (name, at) {
-      var start = unit.start + at;
-      if (list.indexOf(name) >= 0 || cfg.allow.indexOf(name) >= 0) return name;
-      if (!spans.some(function (x) { return start < x.end && start + name.length > x.start; })) list.push(name);
-      return name;
+  /** 名前そのものと、名字・下の名前・絵文字などを除いた形。 */
+  function parts_(name) {
+    var core = name.replace(/[^\p{L}\p{N}ー々 ]/gu, ' ').replace(/ +/g, ' ').trim();
+    var list = [name];
+    if (core.length > 1) list.push(core);
+    var two = core.split(' ');
+    var han = new RegExp('^[' + HAN + ']{1,4}$', 'u');
+    if (two.length === 2 && two.every(function (x) { return han.test(x); })) {
+      list = list.concat(two.filter(function (x) { return x.length > 1 && NOT_WHOLE.indexOf(x) < 0 && !NOT_ENDS.test(x) && !/[部課係室]$/.test(x) && NOT_SENDER.indexOf(x) < 0; }));
+    } else if (two.length === 1) {
+      var m = new RegExp('^(' + LONG_SURNAMES + ')([' + HAN + ']{1,3})$', 'u').exec(core);
+      if (m && !PLACE_END.test(core) && !CALLED_RE.test(core)) list = list.concat(m[2].length > 1 ? [m[1], m[2]] : [m[1]]);
+    }
+    return list.filter(function (x, i) { return list.indexOf(x) === i; });
+  }
+
+  /** 名字で始まる言葉か。1 字の名字は、下の名前が続くときと、時刻の後ろだけ。 */
+  function surname_(word, short) {
+    if (PLACE_END.test(word) || CALLED_RE.test(word)) return false;
+    if (new RegExp('^(?:' + LONG_SURNAMES + ')(?: ?[' + HAN + ']{1,3}| [ぁ-んァ-ヶー]{2,5})?$', 'u').test(word)) return true;
+    var two = word.split(' ');
+    return SURNAMES.indexOf(two[0]) >= 0 && (two.length === 2 ? GIVEN_RE.test(two[1]) : short === true);
+  }
+
+  /** 送った人の名前を見つける。確かでないものは suspects_ で知らせる。 */
+  function chat_(t, cfg, found, hide) {
+    function allowed(x) { return cfg.allow.indexOf(x.toLowerCase()) >= 0; }
+    var tab = false;
+    [CHAT_TAB_RE, CHAT_TITLE_RE].forEach(function (re) {
+      each_(t, re, function (m, at, g) {
+        var name = g[2].trim();
+        if (name === '' || /^〔/.test(name) || allowed(name) || NOT_SENDER.indexOf(name) >= 0) return;
+        tab = true;
+        hide(at + g[1].length, name);
+      });
+    });
+    function sure(x) { return found.indexOf(x) >= 0 || surname_(x, true) || READINGS.indexOf(x) >= 0; }
+    var lines = senders_(t, cfg);
+    var chat = tab || CHAT_SIGN_RE.test(t) || lines.some(function (x) { return sure(x.first) || sure(x.name); });
+    lines.forEach(function (x) {
+      if (chat) hide(x.at, x.given && (GIVEN_RE.test(x.given) || found.indexOf(x.given) >= 0) ? x.name : x.first);
+    });
+    each_(t, ALONE_RE, function (m, at, g) {
+      if (!allowed(g[2]) && (surname_(g[2]) || READINGS.indexOf(g[2]) >= 0)) hide(at + g[1].length, g[2]);
+    });
+  }
+
+  /** 時刻の後ろ・前にある言葉。動画の時間の説明（「0:40 字幕 …」）のこともある。 */
+  function senders_(t, cfg) {
+    var list = [];
+    function put(at, first, given) {
+      if ([first, first + ' ' + given].some(function (x) { return NOT_SENDER.indexOf(x) >= 0 || cfg.allow.indexOf(x.toLowerCase()) >= 0; })) return;
+      list.push({ at: at, first: first, given: given, name: given ? t.slice(at).match(/^\S+ +\S+/)[0] : first });
+    }
+    each_(t, CHAT_LINE_RE, function (m, at, g) { put(at + g[1].length, g[2], g[3]); });
+    each_(t, CHAT_HEAD_RE, function (m, at, g) {
+      var two = g[2].split(' ');
+      put(at + g[1].length, two[0], two[1]);
+    });
+    return list;
+  }
+
+  /** 伏せずに残る所にある、名前・生年月日・部屋番号かもしれない所を集める。 */
+  function suspects_(t, unit, spans, cfg, out) {
+    function put(kind, at, word) {
+      if (at < unit.start || at + word.length > unit.end || out[kind].indexOf(word) >= 0 || cfg.allow.indexOf(word.toLowerCase()) >= 0) return;
+      if (!spans.some(function (x) { return at < x.end && at + word.length > x.start; })) out[kind].push(word);
+    }
+    each_(t, BIRTH_SUSPECT_RE, function (m, at, g) {
+      // 新しい日付は、予定や締切とみる
+      var year = /^(?:19|20)\d\d/.exec(g[2]);
+      if (year ? Number(year[0]) <= 2015 : !/^(?:令和|R)/.test(g[2])) put('birth', at + g[1].length, g[2]);
+    });
+    // 生年月日の話をしている文では、年だけの書き方も知らせる（「1991 年が正しい」）
+    if (spans.some(function (x) { return x.kind === 'birth'; })) {
+      each_(t, /(?:(?:19\d\d|200\d|201[0-5])|(?:昭和|平成)\s?\d{1,2})\s?年/g, function (m, at) { put('birth', at, m); });
+    }
+    each_(t, ROOM_SUSPECT_RE, function (m, at) { put('room', at, m); });
+    if (!cfg.people) return;
+    each_(t, SUSPECT_RE, function (m, at) { put('name', at, m); });
+    senders_(t, cfg).forEach(function (x) {
+      put('name', x.at, x.first);
+      if (x.given && surname_(x.first, true) && NOT_SENDER.indexOf(x.given) < 0) put('name', x.at + x.name.length - x.given.length, x.given);
+    });
+    // 1 字の名前は、ふつうの言葉と重なるので、敬称などのない所は知らせるだけにする
+    cfg.single.forEach(function (name) {
+      each_(t, new RegExp('(^|[^' + HAN + '])(' + name + ')(?![' + HAN + '])', 'gu'), function (m, at, g) { put('name', at + g[1].length, name); });
+    });
+    each_(t, ALONE_RE, function (m, at, g) {
+      // ひらがなだけの行は、あいさつが多いので入れない
+      if (t.slice(at + m.length).trim() !== '' && NOT_SENDER.indexOf(g[2]) < 0 && !/^[ぁ-んー ]+$/.test(g[2]) && !NOT_ENDS.test(g[2]) && NOT_WHOLE.indexOf(g[2]) < 0) put('name', at + g[1].length, g[2]);
     });
   }
 

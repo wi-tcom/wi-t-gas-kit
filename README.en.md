@@ -729,7 +729,7 @@ var r = WitGas.mask.clean(minutesText, { words: ['見積', '契約', '新製品'
 r.text;    // '日程の話です。\n（外した行）\n連絡は 〔メール〕 へ。'
 r.dropped; // 1 (lines dropped)
 r.reasons; // { '見積': 1, '金額の形': 1 } (count per matched word; never the text itself)
-r.hidden;  // { url: 0, mail: 1, phone: 0, number: 0, id: 0, address: 0, name: 0 }
+r.hidden;  // { url: 0, mail: 1, phone: 0, number: 0, id: 0, address: 0, room: 0, birth: 0, name: 0 }
 ```
 
 | Name | Default | Meaning |
@@ -741,10 +741,11 @@ r.hidden;  // { url: 0, mail: 1, phone: 0, number: 0, id: 0, address: 0, name: 0
 | `people` | `false` | Hide what looks like a person's name as 〔名前〕 |
 | `names` | — | Names and aliases to hide. Passing it turns `people` on |
 
-- Always hidden: URLs, email addresses, phone numbers, numbers of 12 digits or more (such as cards), Japanese postal codes and street addresses with a number, and the characters after labels such as "ID", "パスワード" or "PW". Dates, times, and ranges are kept.
-- Hidden with `people`: the given `names`, words before Japanese honorifics and job titles, self-introductions, words after labels such as "担当：", and common Japanese surnames in forms like "佐藤です". A name found once is hidden everywhere in the text.
-- **Names can remain.** A bare surname cannot be told from a place name, so it is not hidden but listed in `r.suspects`. Have a person read the text before sending it. `suspects` holds parts of the text: do not log it.
-- `'sentence'` lets more through than `'line'`: in "見積の件です。四十五でお願いします。" the second sentence matches nothing and stays.
+- Always hidden: URLs, email addresses, phone numbers, numbers of 12 digits or more (such as cards), Japanese postal codes and street addresses with a number, and the characters after labels such as "ID", "パスワード" or "PW", dates of birth (a date next to words such as "生年月日" or "生まれ"), and room numbers (next to "号室", "部屋番号" or the name of an apartment building). Other dates, times, and ranges are kept.
+- Hidden with `people`: the given `names`, words before Japanese honorifics and job titles, self-introductions, words after labels such as "担当：", and common Japanese surnames in forms like "佐藤です". A name found once is hidden everywhere in the text, also when only the family or given name is written.
+- `people` also hides the sender in text copied from a chat: "10:32 (tab) name (tab) message", "10:32 name message", and a line holding only a name followed by the message. When this cannot be told from a note about a video position ("0:40 字幕 …"), the word is listed instead of hidden. In the tab form the second column is always taken as a name, even if it came from a table.
+- **Names can remain.** What cannot be decided is not hidden but listed in `r.suspects`: `name` (bare surnames, lines that look like a name), `birth` (dates up to 2015), and `room` (numbers such as "見本ビル 305"). Have a person read the text before sending it. `suspects` holds parts of the text: do not log it.
+- `'sentence'` always splits after "。", "！" and "？", whatever follows. It lets more through than `'line'`: in "見積の件です。四十五でお願いします。" the second sentence matches nothing and stays.
 - Full-width and half-width forms and words split by spaces are matched too. Text that is not hidden keeps its original characters, so a quote that comes back can be checked against `r.text`.
 - **Matching is by word and shape, so other wording gets through.** Company names, addresses without a street number, phone numbers that do not start with 0 or +, and account numbers under 12 digits are not hidden. A person must decide whether the text may be sent.
 - `reasons` contains the chosen words as they are. If the words themselves are sensitive, log only `dropped`.
