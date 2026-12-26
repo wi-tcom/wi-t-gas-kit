@@ -600,8 +600,9 @@ WitGas.tray = (function () {
     return s === '' ? '' : "'" + s;
   }
 
+  /** 改行は LF にそろえる（Windows で写した文は CR＋LF になる）。そろえないと、登録先に CR が残る。 */
   function text_(v) {
-    return v === undefined || v === null ? '' : String(v).replace(/^'/, '').trim();
+    return v === undefined || v === null ? '' : String(v).replace(/^'/, '').replace(/\r\n?/g, '\n').trim();
   }
 
   function validate_(opts) {

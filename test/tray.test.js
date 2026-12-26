@@ -339,6 +339,17 @@ test('rewrites：案を置いた後に欄を足しても、直していない案
   assert.deepEqual(plain(wider.rewrites()), { タスク: { registered: 2, rewritten: 1 } });
 });
 
+test('Windows で写した文（改行が CR＋LF）を貼っても、LF で登録する。同じ文なら、書き直しに数えない', () => {
+  const { tray, set, dest } = setup();
+  tray.add({ source: 's', drafts: [{ kind: 'タスク', title: 'A', detail: '1 行目\n2 行目' }, { kind: 'タスク', title: 'B', detail: 'x' }] });
+  set('T-000001', '詳細', '1 行目\r\n2 行目');
+  set('T-000002', '詳細', '直した\r\n文\rです');
+  ['T-000001', 'T-000002'].forEach((n) => set(n, '判断', '承認'));
+  tray.apply(dest);
+  assert.deepEqual(dest.calls.map((c) => c.row.detail), ['1 行目\n2 行目', '直した\n文\nです']);
+  assert.deepEqual(plain(tray.rewrites()), { タスク: { registered: 2, rewritten: 1 } });
+});
+
 test('rewrites：人が書き直して登録した案だけを数える', () => {
   const { tray, set, dest } = setup();
   tray.add({ source: 's', drafts: [task('A', { fields: { 期限: '2026-01-05' } }), task('B'), task('C')] });
