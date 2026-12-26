@@ -251,6 +251,30 @@ test('counts・sources・rewrites：過去の案に移しても、元ごとの�
   assert.equal(tray.add({ source: 's1', drafts: [task('A')] }).already, true, '過去の案にある元からも、二度置かない');
 });
 
+test('monthly：置いた月と種類ごとに、登録と却下を数える。過去の案に移しても変わらない', () => {
+  const { env, tray, sheet, ss, col, set, dest, rowOf } = setup();
+  assert.deepEqual(plain(tray.monthly()), {});
+  tray.add({ source: 's1', drafts: [task('A'), task('B'), task('C'), { kind: '案件', title: 'D' }, task('E')] });
+  // 日本の時刻で月を分ける（UTC ではまだ 1 月）
+  set('T-000002', '置いた日時', new env.context.Date(Date.parse('2026-02-01T00:30:00+09:00')));
+  set('T-000003', '置いた日時', new env.context.Date(Date.parse('2026-01-31T23:30:00+09:00')));
+  set('T-000004', '置いた日時', new env.context.Date(Date.parse('2026-02-10T00:30:00+09:00')));
+  set('T-000001', '置いた日時', 'メモ');
+  ['T-000001', 'T-000002', 'T-000004'].forEach((n) => set(n, '判断', '承認'));
+  set('T-000003', '判断', '却下');
+  tray.apply(dest);
+  const want = { '': { タスク: { registered: 1, rejected: 0 } }, '2026-01': { タスク: { registered: 0, rejected: 1 } },
+    '2026-02': { タスク: { registered: 1, rejected: 0 }, 案件: { registered: 1, rejected: 0 } } };
+  assert.deepEqual(plain(tray.monthly()), want);
+  assert.equal(tray.archive().moved, 4);
+  assert.deepEqual(plain(tray.monthly()), want);
+  // 「過去の案」だけ、列を並べ替えても読める
+  const old = ss.getSheetByName('過去の案');
+  const values = old.getDataRange().getValues().map((r) => [...r].reverse());
+  old.getRange(1, 1, values.length, values[0].length).setValues(values);
+  assert.deepEqual(plain(tray.monthly()), want);
+});
+
 test('oldestDraftAt：まだ「案」の行のうち、一番古い日時を返す。列のない古い表は ensure で足せる', () => {
   const { env, tray, sheet, col, get, set, dest } = setup();
   assert.equal(tray.oldestDraftAt(), null);

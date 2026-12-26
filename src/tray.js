@@ -112,7 +112,7 @@ WitGas.tray = (function () {
         number: text(COL.number), kind: text(COL.kind), title: text(COL.title), detail: text(COL.detail),
         fields: {}, quote: text(COL.quote), source: text(COL.source), parent: text(COL.parent),
         decision: text(COL.decision), state: text(COL.state), problem: text(COL.problem), url: text(COL.url), id: text(COL.id),
-        rowIndex: rowIndex, invalidField: null, first_: text(COL.first), values_: v
+        rowIndex: rowIndex, invalidField: null, first_: text(COL.first), values_: v, placedAt_: v[t.at[COL.placedAt]]
       };
       cfg.fields.forEach(function (f) {
         var r = readField_(v[t.at[f.key]], f, cfg.spreadsheet);
@@ -466,6 +466,25 @@ WitGas.tray = (function () {
     }
 
     /**
+     * 置いた月と種類ごとに、登録した案と却下した案の数を返す。過去の案も数える。まだ「案」「登録中」の行は数えない。
+     * 却下した日は記録していないので、月は「置いた日時」で分ける。日時が空か読めない行の月は ''。
+     * @return {Object} {'2026-01': {タスク: {registered: 3, rejected: 1}}}
+     */
+    function monthly() {
+      var out = {};
+      everything_().forEach(function (r) {
+        if (!isSettled_(r)) return;
+        var at = r.placedAt_;
+        var month = at && typeof at.getTime === 'function' && !isNaN(at.getTime())
+          ? Utilities.formatDate(at, cfg.spreadsheet.getSpreadsheetTimeZone(), 'yyyy-MM-dd').slice(0, 7) : '';
+        if (!has_(out, month)) out[month] = {};
+        if (!has_(out[month], r.kind)) out[month][r.kind] = { registered: 0, rejected: 0 };
+        out[month][r.kind][r.state === STATE.registered ? 'registered' : 'rejected']++;
+      });
+      return out;
+    }
+
+    /**
      * 登録済みと却下の行を「過去の案」へ移す。
      * 案を置く処理と登録する処理の両方が止まっている必要がある。
      * 片方のロック（スクリプトのロック）を取った WitGas.guard の中で呼ぶと、もう片方をここで取る。
@@ -529,7 +548,7 @@ WitGas.tray = (function () {
       counts: counts,
       oldestDraftAt: oldestDraftAt,
       sources: sources,
-      rewrites: rewrites,
+      rewrites: rewrites, monthly: monthly,
       archive: archive
     };
   }

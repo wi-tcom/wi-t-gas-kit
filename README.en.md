@@ -801,7 +801,7 @@ Run `tray_().ensure()` once first to create the sheets ("承認トレイ" and "�
 - One failing row does not stop the rest; an error is thrown at the end (`e.trayResult` has the result). **When the destination is down, it stops after 3 failures in a row.**
 - It stops before 4.5 minutes (`budgetMs`); the rest is registered next time.
 - Rows are located by number before writing, so reordered columns and rows are fine. Avoid sorting while it runs; use filter views.
-- `counts()` returns rows per state; `oldestDraftAt()` returns when the oldest row still in 案 (draft) was placed (`null` if none); `sources()` returns drafts and settled drafts per source.
+- `counts()` returns rows per state; `oldestDraftAt()` returns when the oldest row still in 案 (draft) was placed (`null` if none); `sources()` returns drafts and settled drafts per source; `monthly()` returns registered and rejected drafts per month placed and kind.
 - `archive()` moves registered and rejected rows to "過去の案". If adding and applying use different locks, call it inside a `WitGas.guard` holding one and pass the other as `archive({ locks: [...] })` (default: the spreadsheet's document lock).
 - The tray holds business data; mind who the spreadsheet is shared with. The run log and notifications contain only numbers and error types.
 
