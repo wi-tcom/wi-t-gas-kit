@@ -92,7 +92,18 @@ WitGas.chatwork = (function () {
       };
     }
 
-    return { send: send, newMessages: newMessages };
+    /**
+     * ルームに入っている人の数（自分を含む）。自分だけのルームかを、送る前に確かめるときに使う。名前は返さない。
+     * @param {string|number} roomId
+     * @return {number}
+     */
+    function memberCount(roomId) {
+      var res = call('get', '/rooms/' + room_(roomId) + '/members');
+      if (!Array.isArray(res.json) || res.json.length === 0) throw error_('ChatworkResponseError', 'members returned an unexpected shape');
+      return res.json.length;
+    }
+
+    return { send: send, newMessages: newMessages, memberCount: memberCount };
   }
 
   /**

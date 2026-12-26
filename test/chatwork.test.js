@@ -45,6 +45,15 @@ test('429：5 分の上限なら戻る時刻まで、ルームの上限なら 10
   assert.ok(b.env.clock.now() - start >= 10000 && b.env.clock.now() - start < 10500);
 });
 
+test('memberCount：ルームの人数だけを返す。形が違えばエラーにする（0 人とは返さない）', () => {
+  const { calls, chatwork } = setup((c, n) => ({ body: [[{ account_id: 1, name: '名前' }, { account_id: 2, name: '名前' }], [], { x: 1 }][n - 1] }));
+  assert.equal(chatwork.memberCount('123'), 2);
+  assert.deepEqual([calls[0].method, calls[0].url], ['get', 'https://api.chatwork.com/v2/rooms/123/members']);
+  assert.throws(() => chatwork.memberCount('123'), { name: 'ChatworkResponseError' });
+  assert.throws(() => chatwork.memberCount('123'), { name: 'ChatworkResponseError' });
+  assert.throws(() => chatwork.memberCount('rid1'), { name: 'TypeError' });
+});
+
 test('newMessages：前回より後の投稿だけを、古い順に返す（桁の多い ID を丸めない）', () => {
   const { calls, chatwork } = setup(() => ({
     body: [message('2078123456789012347', 'c'), message('2078123456789012345', 'a'), message('2078123456789012346', 'b')]

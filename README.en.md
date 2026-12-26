@@ -675,6 +675,7 @@ if (r.mayHaveMissed) { /* more than 100 messages since last time; some may be un
 - Message IDs have too many digits for a number. Keep them as strings and compare with `WitGas.chatwork.compareIds(a, b)`.
 - Pass text written by people or AI through `plain`, so notation such as `[To:...]` does not notify strangers.
 - When it is unknown whether a message was sent, it is not sent again.
+- `chatwork.memberCount(ROOM_ID)` returns how many people are in the room, including you. Use it to check that a room is yours alone before sending.
 
 ## WitGas.ai — asking an AI for a draft (Claude / ChatGPT)
 
